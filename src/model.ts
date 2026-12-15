@@ -16,6 +16,8 @@ export interface Period { from: ISODate; to: ISODate }
 export interface IncomeStatement {
   kind: "incomeStatement"; payer: string; name: string; period: Period; ready: boolean;
   gross: Cents; withheld: Cents; rfb: Cents; resc: Cents;
+  /** The part of rfb that came from employers exempt from FBT (s 57A): myTax asks for the two apart. */
+  rfbExempt?: Cents;
 }
 export interface RatesNotice {
   kind: "ratesNotice"; address: string; period: Period; issued: ISODate; bill: string;

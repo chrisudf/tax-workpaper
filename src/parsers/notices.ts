@@ -12,6 +12,7 @@ export function parseIncomeStatement(pages: string[][]): IncomeStatement {
   const p = t.match(/Period (\d{2}\/\d{2}\/\d{4}) - (\d{2}\/\d{2}\/\d{4})/);
   if (!p) throw new Error("找不到 Period");
   const amt = (re: RegExp) => cents(maybe(t, re) ?? "0");
+  const rfbExempt = amt(/Reportable fringe benefits - Exempt employer \$([\d,.]+)/);
   return {
     kind: "incomeStatement",
     payer: need(t, /^(.+) \(Financial year \d{4}-\d{2}\)/m, "雇主"),
@@ -20,7 +21,7 @@ export function parseIncomeStatement(pages: string[][]): IncomeStatement {
     ready: /Status Tax ready/i.test(t),
     gross: cents(need(t, /Total gross amount \$([\d,.]+)/, "Total gross amount")),
     withheld: cents(need(t, /PAYGW amount \$([\d,.]+)/, "PAYGW amount")),
-    rfb: amt(/Reportable fringe benefits - Taxable employer \$([\d,.]+)/) + amt(/Reportable fringe benefits - Exempt employer \$([\d,.]+)/),
+    rfb: amt(/Reportable fringe benefits - Taxable employer \$([\d,.]+)/) + rfbExempt, rfbExempt,
     resc: amt(/Reportable Employer Super Contribution \$([\d,.]+)/i),
   };
 }

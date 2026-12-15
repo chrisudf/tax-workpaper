@@ -40,7 +40,7 @@ export function Outcome({ wp, r, files, go }: StepProps) {
         </table>
       </section>
       <section className="card"><h2>规则来源</h2>
-        <p>{r.rules.label} 的税率和门槛在 2026 年 12 月 15 日对照 ATO 网页核过：<Ext href={SOURCES.rates}>税率</Ext>、<Ext href={SOURCES.medicare}>Medicare levy 减免</Ext>、<Ext href={SOURCES.mls}>医保附加税</Ext>、<Ext href={SOURCES.phi}>私保 rebate</Ext>、<Ext href={SOURCES.help}>学贷还款</Ext>、<Ext href={SOURCES.rental}>投资房费用</Ext>、<Ext href={SOURCES.psi}>PSI</Ext>、<Ext href={SOURCES.losses}>经营亏损</Ext>、<Ext href={SOURCES.smallBusiness}>小企业抵免</Ext>、<Ext href={SOURCES.assets}>设备折旧</Ext>。低收入抵免（LITO）的公式只查到二手资料。</p>
+        <p>{r.rules.label} 的税率和门槛在 2026 年 12 月 15 日对照 ATO 网页核过：<Ext href={SOURCES.rates}>税率</Ext>、<Ext href={SOURCES.medicare}>Medicare levy 减免</Ext>、<Ext href={SOURCES.mls}>医保附加税</Ext>、<Ext href={SOURCES.phi}>私保 rebate</Ext>、<Ext href={SOURCES.help}>学贷还款</Ext>、<Ext href={SOURCES.fito}>海外税抵免上限</Ext>、<Ext href={SOURCES.rental}>投资房费用</Ext>、<Ext href={SOURCES.psi}>PSI</Ext>、<Ext href={SOURCES.losses}>经营亏损</Ext>、<Ext href={SOURCES.smallBusiness}>小企业抵免</Ext>、<Ext href={SOURCES.assets}>设备折旧</Ext>。低收入抵免（LITO）的公式只查到二手资料。</p>
       </section>
     </>
   );

@@ -14,6 +14,11 @@ export interface PersonResult {
   taxable: Cents; tax: Cents; lito: Cents; medicare: Cents; mls: Cents; rebate: Cents | null; tier: number;
   credits: Cents; withheld: Cents; marginal: number;
   abn?: AbnResult; smallBusiness: Cents; instalments: Cents;
+  /** What myTax asks under Income tests and, about the other person, under Spouse details. */
+  tests: { rfbExempt: Cents; rfbOther: Cents; resc: Cents; superDeduction: Cents; investmentLoss: Cents; rentalLoss: Cents; government: Cents };
+  /** Hospital cover: the policies on the statements, and the days of the year the family was not fully covered (undefined = nobody said). */
+  policies: { insurer: string; premium: Cents; rebate: Cents; code: number; source: string }[];
+  uninsured?: number;
   /** Compulsory study loan repayment, collected with the tax. */
   help: Cents;
   /** Income tax and Medicare levy that the ABN income adds on top of everything else. */
@@ -54,11 +59,11 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
     else if (JSON.stringify(kept.parsed) !== JSON.stringify(x))
       issue("check", `salarydup:${d.id}`, `${x.payer} 有两份收入证明`, `期间重叠，只用了 ${kept.name}（${money(kept.parsed.gross)}），${d.name}（${money(x.gross)}）没有计入。如果真是两份不同的工资，把这份填进“其他应税收入”。`);
   }
-  let [gross, withheld, rfb, resc] = [0, 0, 0, 0];
+  let [gross, withheld, rfb, resc, rfbExempt] = [0, 0, 0, 0, 0];
   for (const d of statements) {
     const s = d.parsed;
     put("income", "Salary, wages, allowances, tips, bonuses etc", `工资 ${s.payer}`, s.gross, "verified", d.name);
-    gross += s.gross; withheld += s.withheld; rfb += s.rfb; resc += s.resc;
+    gross += s.gross; withheld += s.withheld; rfb += s.rfb; resc += s.resc; rfbExempt += s.rfbExempt ?? 0;
     if (!s.ready) issue("fix", `ready:${d.id}`, "收入证明还不是 Tax ready", `${s.payer} 还没定稿，数字可能会变。雇主最迟 7 月 14 日要提交，等 myGov 里显示 Tax ready 再报。`);
   }
   if (p.manualSalary?.gross) {
@@ -148,7 +153,8 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
   const taxable = whole(total);
   if (total < 0) issue("fix", "loss", "应税收入是负数", "亏损结转到以后年度，这个工具没有处理。");
   const surchargeIncome = taxable + addBacks;
-  return { person: p, who, lines, mine, gross, withheld: withheld + (abn?.withheld ?? 0), abn, withoutAbn: whole(rest), rfb, rentNet, taxable, surchargeIncome, franking: other("frankingCredits"),
+  const tests = { rfbExempt, rfbOther: rfb - rfbExempt, resc, superDeduction: other("superDeduction"), investmentLoss: shareLoss, rentalLoss: Math.max(0, -rentNet), government: other("govAllowance") + other("govPension") };
+  return { person: p, who, lines, mine, gross, withheld: withheld + (abn?.withheld ?? 0), abn, withoutAbn: whole(rest), rfb, rentNet, taxable, surchargeIncome, tests, franking: other("frankingCredits"),
     foreignTax: other("foreignTax"), foreignPaper: p.other.some((o) => o.kind === "foreignTax" && o.status === "estimate") ? "estimate" as const : "verified" as const,
     /** Taxable income if the foreign income had not been earned: step 2 of the offset limit. */
     home: whole(total - other("foreignIncome")), issue,
@@ -224,6 +230,7 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
       b.issue("info", "abn:instalments", "明年 ATO 可能要求按季度预缴税", "经营和投资收入到 $4,000、要补的税到 $1,000，ATO 会自动把你加进 PAYG instalments。现在就把每笔收款里的税单独存起来。");
     return {
       person: p, lines: b.lines, rentNet: b.rentNet, surchargeIncome: b.surchargeIncome, taxable: b.taxable, tax, lito: offset,
+      tests: b.tests, policies: health.flatMap((d) => d.parsed.lines.map((l) => ({ ...l, source: d.name }))), uninsured: cover.some((c) => c.days !== undefined) ? uninsured : undefined,
       medicare, mls, rebate, tier, abn: b.abn, smallBusiness, instalments, help, abnTax, credits: fito + b.franking, withheld: b.withheld, marginal: marginalRate(b.taxable, r), outcome,
     };
   });

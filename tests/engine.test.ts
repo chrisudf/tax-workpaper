@@ -482,6 +482,37 @@ describe("person", () => {
     expect(keys(w, "fix")).toEqual(["a:withheld:o"]);
     expect(keys(w)).toEqual(expect.arrayContaining(["a:govoffset", "a:ppl"]));
   });
+  it("lists the Medicare, income test and spouse answers that myTax asks for", () => {
+    const exempt = f.incomeStatement().map((p) => p.map((l) => l.replace("Name Alex Sample", "Name Blair Sample").replace("Taxable employer $2,000.00", "Exempt employer $3,000.00")));
+    const w = paper([doc(f.incomeStatement()), doc(exempt), doc(f.health)], (x) => {
+      x.properties = []; x.dependants = 1;
+      x.persons[1].other = [{ id: "s", kind: "superDeduction", note: "", amount: 5_000_00, status: "estimate" }, { id: "g", kind: "govAllowance", note: "", amount: 700_00, status: "estimate" }];
+    });
+    const rows = fillingSheet(compute(w));
+    const of = (who: string, part: string) => Object.fromEntries(rows.filter((r) => r.section.startsWith(`${who} · ${part}`)).map((r) => [r.field.replace(/^.*(?=From employers)/, ""), r.value]));
+    expect(of("Alex Sample", "Income tests")).toMatchObject({
+      "From employers exempt from FBT under section 57A of the FBTAA 1986": "0.00", "From employers not exempt from FBT under section 57A of the FBTAA 1986": "2000.00",
+      "Reportable employer superannuation contributions": "0.00", "Net rental property loss": "0.00", "Number of dependent children": "1",
+    });
+    expect(of("Alex Sample", "Spouse details")).toMatchObject({
+      "Your spouse's taxable income": "95700.00", "From employers exempt from FBT under section 57A of the FBTAA 1986": "3000.00", "From employers not exempt from FBT under section 57A of the FBTAA 1986": "0.00",
+      "Your spouse's reportable superannuation contributions": "5000.00", "Your spouse's Australian Government pensions and allowances": "700.00",
+    });
+    expect(of("Blair Sample", "Spouse details")["Your spouse's taxable income"]).toBe("100000.00");
+    // Only Alex has a statement, and it covers the whole year: the family is treated as covered.
+    expect(of("Alex Sample", "Medicare")).toMatchObject({
+      "Were you and all your dependants covered by an appropriate level of private patient hospital cover from 1 July 2025 to 30 June 2026?": "Yes",
+      "Health insurer ID (B)": "ABC", "Benefit code (L)": "31", "Tax claim code": "C",
+    });
+    expect(rows.filter((r) => r.field.startsWith("Your premiums eligible")).map((r) => r.value)).toEqual(["1000.00", "400.00"]);
+    // Blair says there was no cover: both are liable on all 365 days, and the sheet says so.
+    w.persons[1].hospitalAllYear = false;
+    const after = fillingSheet(compute(w)).filter((r) => r.section.startsWith("Blair Sample · Medicare")).map((r) => r.value);
+    expect(after).toEqual(["No", "0"]);
+    // Alone, nothing is asked about a spouse.
+    expect(fillingSheet(compute(alone(() => {}))).some((r) => r.section.includes("Spouse details"))).toBe(false);
+    expect(fillingSheet(compute(alone(() => {}))).find((r) => r.field === "Tax claim code")).toBeUndefined();
+  });
   it("asks for ABN details once the box is ticked, and caps foreign tax at $1,000", () => {
     const w = alone((x) => { x.persons[0].hasAbnIncome = true; x.persons[0].other = [{ id: "f", kind: "foreignTax", note: "", amount: 3_000_00, status: "estimate" }]; });
     expect(keys(w, "fix")).toContain("a:abn:empty");
