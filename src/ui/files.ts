@@ -17,7 +17,7 @@ async function sha256(data: ArrayBuffer): Promise<string> {
 export async function readFile(file: File): Promise<Doc> {
   const data = await file.arrayBuffer();
   const doc: Doc = { id: crypto.randomUUID(), name: file.name, hash: await sha256(data), pages: 0, parsed: null };
-  if (!/\.pdf$/i.test(file.name)) return { ...doc, problem: "不是 PDF，读不了里面的数字。请手动填写金额，文件会放进凭证包。" };
+  if (!/\.pdf$/i.test(file.name)) return { ...doc, problem: "不是 PDF，读不了里面的数字。请点“手工录入”照着填，文件会放进凭证包。" };
   try {
     const { readPdf } = await import("../pdf/browser.ts");
     const pages = await readPdf(new Uint8Array(data));

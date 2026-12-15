@@ -39,7 +39,7 @@ const READERS: [RegExp, (pages: string[][]) => Parsed][] = [
   [/Annual premium[\s\S]*Last year's premium/, parseInsurance],
 ];
 
-const UNKNOWN = "还不认识这种单据。需要的话请手动填写金额，原件会放进凭证包。";
+const UNKNOWN = "还不认识这种单据。市政费、物业费、水费、贷款对账单可以点“手工录入”照着填；别的请在核对那一步的手动行里填金额。原件会放进凭证包。";
 export interface ReadResult { parsed: Parsed | null; problem?: string; unknown?: boolean }
 
 export function readDocument(pages: string[][]): ReadResult {

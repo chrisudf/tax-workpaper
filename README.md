@@ -15,7 +15,7 @@
 
 不支持：公司、信托、合伙、BAS 申报、有库存的生意、农业、网约车、一个人同时做几门独立的生意、逐笔资本利得、卖房、年中换税务身份、家庭 Medicare levy 减免。遇到这些会明说，不会默默算错。
 
-能自动读的版式：ATO Income statement、Brisbane City Council、Urban Utilities、QBS 式 levy notice、PropertyMe 式年度汇总、流水式 owner statement、St.George / ANZ / 中国银行（澳洲）贷款、Allianz 续保通知、Koste 折旧报告、标准私保税单。其他版式手动填。
+能自动读的版式：ATO Income statement、Brisbane City Council、Urban Utilities、QBS 式 levy notice、PropertyMe 式年度汇总、流水式 owner statement、St.George / ANZ / 中国银行（澳洲）贷款、Allianz 续保通知、Koste 折旧报告、标准私保税单。其他版式、扫描件和截图：市政费、物业费、水费、贷款对账单可以在文件列表里“手工录入”期间和金额，照样参加缺期和重复检查；别的在手动行里填。
 
 ## 隐私
 

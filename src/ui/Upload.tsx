@@ -4,7 +4,9 @@ import { personOf } from "../engine/person.ts";
 import { propertyOf } from "../engine/property.ts";
 import { newProperty, type Doc, type Parsed, type Workpaper } from "../model.ts";
 import { addressKey, money, showDate, showPeriod } from "../util.ts";
+import { fromTyped } from "../parsers/typed.ts";
 import { readFile } from "./files.ts";
+import { TypedForm } from "./Typed.tsx";
 import type { StepProps } from "./App.tsx";
 
 type Kind = Parsed["kind"];
@@ -27,6 +29,7 @@ const GUIDE: { kind: Kind; need: string; where: string; rental?: boolean }[] = [
 export function describe(d: Doc): string {
   const x = d.parsed;
   if (!x) return d.problem ?? "";
+  if (d.typed) return `手工录入：${showPeriod(d.typed)}，${x.kind === "loanStatement" ? `${x.lender} ${x.account}，利息 ` : ""}${money(d.typed.amount)}`;
   switch (x.kind) {
     case "incomeStatement": return `${x.payer}，工资 ${money(x.gross)}，已扣税 ${money(x.withheld)}`;
     case "healthStatement": return `${x.name}，医院险 ${x.hospitalDays} 天`;
@@ -50,6 +53,7 @@ export function Upload({ wp, edit, files }: StepProps) {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const [over, setOver] = useState(false);
+  const [typing, setTyping] = useState("");
 
   const take = async (list: FileList | File[]) => {
     const all = [...list];
@@ -80,7 +84,7 @@ export function Upload({ wp, edit, files }: StepProps) {
   const found = newAddresses(wp);
   return (
     <>
-      <p className="lead">把这一年的 PDF 一次全拖进来，不用分类。认得出的会自动读数；扫描件、截图和不认识的单据，后面手动填。</p>
+      <p className="lead">把这一年的 PDF 一次全拖进来，不用分类。认得出的会自动读数；扫描件、截图和不认识的单据，在下面的文件列表里点“手工录入”，照着原件填期间和金额。</p>
       <label className={`drop ${over ? "over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files); }}>
         <input type="file" multiple disabled={!!busy} onChange={(e) => { const l = [...(e.target.files ?? [])]; e.target.value = ""; void take(l); }} />
@@ -115,8 +119,19 @@ export function Upload({ wp, edit, files }: StepProps) {
               const owner = propertyOf(d, wp.properties)?.name ?? personOf(d, wp.persons)?.name;
               return (
                 <li key={d.id}>
-                  <span className={`kind ${d.parsed ? "" : "unknown"}`}>{d.parsed ? KIND[d.parsed.kind] : "没读出来"}</span>
-                  <div><b>{d.name}</b><p>{describe(d)}{owner && <> → {owner}</>}</p></div>
+                  <span className={`kind ${d.parsed && !d.typed ? "" : "unknown"}`}>{d.parsed ? `${KIND[d.parsed.kind]}${d.typed ? "（手填）" : ""}` : "没读出来"}</span>
+                  <div><b>{d.name}</b><p>{describe(d)}{owner && <> → {owner}</>}</p>
+                    {typing === d.id && <TypedForm doc={d} properties={wp.properties} close={() => setTyping("")} save={(entry, propertyId) => {
+                      edit((w) => {
+                        const x = w.docs.find((y) => y.id === d.id)!;
+                        Object.assign(x, { parsed: fromTyped(entry), typed: entry });
+                        delete x.problem; delete x.unknown;
+                        if (propertyId) x.propertyId = propertyId; else delete x.propertyId;
+                      });
+                      setTyping("");
+                    }} />}
+                  </div>
+                  {(!d.parsed || d.typed) && typing !== d.id && <button className="link" onClick={() => setTyping(d.id)}>{d.typed ? "改" : "手工录入"}</button>}
                   <button className="link" aria-label={`删除 ${d.name}`} onClick={() => { files.delete(d.hash); edit((w) => { w.docs = w.docs.filter((x) => x.id !== d.id); }); }}>删除</button>
                 </li>
               );

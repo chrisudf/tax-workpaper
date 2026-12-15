@@ -187,7 +187,7 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
   /** A bill for a stretch of time, cut down to the days the property was let or available. */
   const bill = (what: string, d: Doc, period: Period, amount: Cents, source = d.name) => {
     const h = held(amount, period, what);
-    return { label: `${what} ${showPeriod(period)}${h.note}`, amount: h.amount, status: h.note ? "review" as const : "verified" as const, source };
+    return { label: `${what} ${showPeriod(period)}${h.note}`, amount: h.amount, status: d.typed ? "estimate" as const : h.note ? "review" as const : "verified" as const, source: d.typed ? `${source}（手工录入）` : source };
   };
   addBills("councilRates", rates.kept.map((d) => bill("市政费", d, d.parsed.period, d.parsed.net - d.parsed.opening,
     d.parsed.opening ? `${d.name}（应付 ${money(d.parsed.net)} 减去上期结转 ${money(d.parsed.opening)}）` : d.name)));
@@ -267,7 +267,7 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
     // Interest and loan costs follow the days the loan ran inside the income year.
     const ran = { from: maxDate(year.from, l.opened ?? year.from), to: minDate(year.to, l.closed ?? year.to) };
     const interest = held(Math.round(l.interest * pct), ran, "贷款利息");
-    add("interest", `${l.key} 利息${part}${interest.note}`, interest.amount, l.missing.length || interest.note ? "review" : "verified", l.interestSource === "stated" ? "银行打印的财年利息合计" : `对账单逐笔相加（${l.docIds.length} 份）`);
+    add("interest", `${l.key} 利息${part}${interest.note}`, interest.amount, l.typed ? "estimate" : l.missing.length || interest.note ? "review" : "verified", l.typed ? `对账单 ${l.docIds.length} 份，其中有手工录入的利息合计` : l.interestSource === "stated" ? "银行打印的财年利息合计" : `对账单逐笔相加（${l.docIds.length} 份）`);
     for (const f of l.fees) {
       const h = held(Math.round(f.amount * pct), ran, "贷款费用");
       add("sundry", `${l.key} ${f.desc}${part}${h.note}`, h.amount, h.note ? "review" : "verified", `${showDate(f.date)} 对账单`);

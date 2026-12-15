@@ -12,6 +12,8 @@ export interface LoanYear {
   /** Days in the income year, while the loan was open, that no uploaded statement covers. */
   missing: Period[];
   charges: Record<number, Cents>;
+  /** At least one statement was typed in by hand, so the interest is the user's figure and not the bank's. */
+  typed?: boolean;
 }
 
 export const emptySetup = (): LoanSetup => ({ purpose: "unset", deductiblePct: 100 });
@@ -32,11 +34,11 @@ export function mergeTxns(statements: LoanStatement[]): LoanTxn[] {
 }
 
 export function loanYears(wp: Workpaper, r: YearRules): LoanYear[] {
-  const groups = new Map<string, { id: string; s: LoanStatement }[]>();
+  const groups = new Map<string, { id: string; s: LoanStatement; typed: boolean }[]>();
   for (const d of wp.docs) {
     if (d.parsed?.kind !== "loanStatement") continue;
     const k = loanKey(d.parsed);
-    groups.set(k, [...(groups.get(k) ?? []), { id: d.id, s: d.parsed }]);
+    groups.set(k, [...(groups.get(k) ?? []), { id: d.id, s: d.parsed, typed: !!d.typed }]);
   }
   const out: LoanYear[] = [];
   for (const [key, docs] of groups) {
@@ -67,7 +69,7 @@ export function loanYears(wp: Workpaper, r: YearRules): LoanYear[] {
       interest: stated ?? rows, interestSource: stated === undefined ? "rows" : "stated",
       ...(stated !== undefined && !missing.length && stated !== rows && { interestMismatch: { stated, rows } }),
       fees: txns.filter((t) => t.type === "fee" && inYear(t)),
-      missing, charges: Object.assign({}, ...st.map((s) => s.statedCharges)),
+      missing, charges: Object.assign({}, ...st.map((s) => s.statedCharges)), ...(docs.some((d) => d.typed) && { typed: true }),
     });
   }
   return out.sort((a, b) => a.active.from.localeCompare(b.active.from));

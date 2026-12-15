@@ -68,9 +68,20 @@ export type Parsed =
   | IncomeStatement | RatesNotice | LevyNotice | WaterBill | AgentStatement | LoanStatement
   | InsuranceNotice | DepreciationSchedule | HealthStatement;
 
+/** What the user typed about a document no parser could read. `amount` is the bill, or the interest charged in the period. */
+export interface TypedEntry {
+  kind: "ratesNotice" | "levyNotice" | "waterBill" | "loanStatement";
+  from: ISODate; to: ISODate; amount: Cents;
+  /** Water only: the day the bill was issued, when it is not the last day of the period. */
+  issued?: ISODate;
+  /** Loans only. */
+  lender?: string; account?: string; opening?: Cents; closing?: Cents;
+}
 export interface Doc {
   id: string; name: string; hash: string; pages: number;
   parsed: Parsed | null;
+  /** `parsed` was built from this, not read from the file. */
+  typed?: TypedEntry;
   /** Why the file could not be used, in the user's words. */
   problem?: string;
   /** No parser recognises this kind of document. */

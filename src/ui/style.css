@@ -84,6 +84,8 @@ input[aria-invalid=true] { border-color: var(--fix); }
 .docs div, .issues li > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .docs p, .issues p { margin: 0; color: var(--soft); font-size: .88rem; }
 .docs b { font-weight: 500; }
+.typed { margin-top: .6rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.typed .bad { color: var(--fix); }
 .kind { flex: 0 0 6rem; font-size: .84rem; color: var(--accent); }
 .kind.unknown { color: var(--warn); }
 .issues p.before { color: var(--warn); }

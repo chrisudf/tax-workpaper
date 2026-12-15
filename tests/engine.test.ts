@@ -5,8 +5,9 @@ import { borrowingDeduction, loanYears, mergeTxns } from "../src/engine/loans.ts
 import { rollForward } from "../src/engine/roll.ts";
 import { RULES } from "../src/engine/rules.ts";
 import { helpRepayment, incomeTax, lito, medicareLevy, rebateAdjustment, tierOf } from "../src/engine/tax.ts";
-import { newPerson, newProperty, newWorkpaper, type Doc, type LoanSetup, type WorkItem, type Workpaper } from "../src/model.ts";
+import { newPerson, newProperty, newWorkpaper, type Doc, type LoanSetup, type TypedEntry, type WorkItem, type Workpaper } from "../src/model.ts";
 import { readDocument } from "../src/parsers/index.ts";
+import { fromTyped } from "../src/parsers/typed.ts";
 import { addressKey, auDate, cents, matchAddress, uncovered } from "../src/util.ts";
 import * as f from "./fixtures.ts";
 
@@ -560,6 +561,39 @@ describe("person", () => {
     const w = alone((x) => { x.persons[0].hasAbnIncome = true; });
     settle(w, "a:abn:empty", "没有了");
     expect(compute(w).issues.at(-1)).toMatchObject({ key: "a:abn:empty", settled: "没有了" });
+  });
+});
+
+describe("typed-in documents", () => {
+  const typed = (id: string, e: TypedEntry, propertyId?: string): Doc => ({ id, name: `${id}.jpg`, hash: id, pages: 0, parsed: fromTyped(e), typed: e, ...(propertyId && { propertyId }) });
+  it("refuses an entry that cannot be used", () => {
+    const e: TypedEntry = { kind: "ratesNotice", from: "2025-07-01", to: "2025-09-30", amount: 500_00 };
+    expect(fromTyped(e)).toMatchObject({ kind: "ratesNotice", period: { from: "2025-07-01", to: "2025-09-30" }, net: 500_00, opening: 0 });
+    expect(() => fromTyped({ ...e, to: "2025-06-30" })).toThrow("结束日期");
+    expect(() => fromTyped({ ...e, amount: 0 })).toThrow("金额");
+    expect(() => fromTyped({ ...e, kind: "loanStatement" })).toThrow("银行");
+    expect(() => fromTyped({ ...e, kind: "loanStatement", lender: "CBA", account: "1234", from: "2025-06-01" })).toThrow("6 月 30 日");
+    expect(fromTyped({ ...e, kind: "waterBill" })).toMatchObject({ issued: "2025-09-30", current: 500_00 });
+  });
+  it("counts a typed bill as an estimate and still looks for the missing quarters and for duplicates", () => {
+    const q1: TypedEntry = { kind: "ratesNotice", from: "2025-07-01", to: "2025-09-30", amount: 500_00 };
+    const w = paper([typed("r1", q1, "h"), typed("r2", { ...q1, amount: 501_00 }, "h"), typed("l1", { ...q1, kind: "levyNotice", amount: 900_00 }, "h")]);
+    const lines = compute(w).properties[0].lines;
+    expect(lines.filter((l) => l.category === "councilRates")).toMatchObject([{ amount: 500_00, status: "estimate", source: "r1.jpg（手工录入）" }]);
+    expect(total(w, "bodyCorporate")).toBe(900_00);
+    expect(keys(w)).toEqual(expect.arrayContaining(["h:gap:councilRates", "h:dup:r2"]));
+    expect(compute(w).issues.find((i) => i.key === "h:gap:councilRates")!.detail).toContain("2025");
+    expect(fillingSheet(compute(w)).find((r) => r.field === "Council rates")).toMatchObject({ value: "500.00", status: "estimate" });
+  });
+  it("adds up typed loan statements for a bank it cannot read, and marks the interest as the user's figure", () => {
+    const half = (from: string, to: string, amount: number, opening: number, closing: number): TypedEntry => ({ kind: "loanStatement", lender: "CBA", account: "1234", from, to, amount, opening, closing });
+    const w = paper([typed("s1", half("2025-07-01", "2025-12-31", 9_000_00, 300_000_00, 298_000_00)), typed("s2", half("2026-01-01", "2026-06-30", 8_500_00, 298_000_00, 296_000_00))], (x) => {
+      x.loans["CBA 1234"] = { purpose: "property", propertyId: "h", deductiblePct: 100, borrowingNone: true };
+    });
+    expect(compute(w).loans[0]).toMatchObject({ key: "CBA 1234", interest: 17_500_00, typed: true, missing: [] });
+    expect(compute(w).properties[0].lines.filter((l) => l.category === "interest")).toMatchObject([{ amount: 17_500_00, status: "estimate" }]);
+    w.docs.pop();
+    expect(compute(w).loans[0].missing).toEqual([{ from: "2026-01-01", to: "2026-06-30" }]);
   });
 });
 

@@ -32,7 +32,7 @@ export function compute(wp: Workpaper): Result {
   });
   for (const d of wp.docs) issues.push(...docIssues(wp, d));
   const unknown = wp.docs.filter((d) => d.unknown);
-  if (unknown.length) issues.push({ key: "unread", level: "check", title: `${unknown.length} 个文件不认识，里面的数字没有计入`, detail: `${unknown.map((d) => d.name).join("、")}。和报税有关的，请手动填写金额。` });
+  if (unknown.length) issues.push({ key: "unread", level: "check", title: `${unknown.length} 个文件不认识，里面的数字没有计入`, detail: `${unknown.map((d) => d.name).join("、")}。和报税有关的，市政费、物业费、水费、贷款对账单可以在上传那一步点“手工录入”，别的在核对那一步的手动行里填。` });
   const { results: persons, issues: personal } = computePersons(wp, properties, rules);
   issues.push(...personal);
   if (rules.provisional.length) issues.push({ key: "provisional", level: "info", title: `${rules.label} 有数字还没公布`, detail: `${rules.provisional.join("；")}。` });
