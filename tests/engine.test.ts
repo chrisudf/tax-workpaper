@@ -150,6 +150,13 @@ describe("loans", () => {
     expect(use("works", 100)).toEqual([`h:topuppct:${boc}`, `h:works:${boc}`]);
     expect(use("works", 82.8)).toEqual([`h:works:${boc}`]);
   });
+  it("asks where the money went when a loan is drawn on again, under any name", () => {
+    const w = paper([doc(f.stGeorgeWithdrawal)], (x) => { x.loans = { "St.George 111222300": { purpose: "property", propertyId: "h", deductiblePct: 100 } }; });
+    const i = compute(w).issues.find((x) => x.key.startsWith("h:redraw:"))!;
+    expect(i).toMatchObject({ level: "check" });
+    expect(i.title).toContain("$50,000.00");
+    expect(compute(w).loans[0]).toMatchObject({ closed: "2025-11-20", payout: 350_350_00 });
+  });
   it("flags the time between two loans when nothing covers it", () => {
     const w = paper([doc(f.stGeorge)], (x) => { x.loans = { "St.George 111222300": { purpose: "property", propertyId: "h", deductiblePct: 100 } }; });
     const i = compute(w).issues.find((x) => x.key === "h:loanchain");

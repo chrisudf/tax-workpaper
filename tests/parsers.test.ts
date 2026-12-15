@@ -86,6 +86,13 @@ describe("readDocument", () => {
     const gap = [f.stGeorge[0].filter((l) => !l.startsWith("02 Aug"))];
     expect(readDocument(gap).problem).toContain("接不上");
   });
+  it("calls money that leaves a loan a drawing, whatever the bank calls it", () => {
+    expect(read(f.stGeorgeWithdrawal).txns.map((t: any) => [t.type, t.amount])).toContainEqual(["drawdown", 50_000_00]);
+    const anz = [[...f.anz[0].slice(0, 8), "10 JAN TRANSFER TO 012345 10,000.00 blank 210,900.00DR", ...f.anz[0].slice(8)]];
+    expect(read(anz).txns.map((t: any) => [t.date, t.type, t.amount])).toEqual([
+      ["2025-12-20", "interest", 900_00], ["2026-01-10", "drawdown", 10_000_00], ["2026-01-20", "interest", 800_00], ["2026-02-05", "repayment", 201_700_00],
+    ]);
+  });
   it("rolls the year over in an ANZ statement and reads the yearly summary", () => {
     const s = read(f.anz);
     expect(s.txns.map((t: any) => t.date)).toEqual(["2025-12-20", "2026-01-20", "2026-02-05"]);

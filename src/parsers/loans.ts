@@ -8,6 +8,9 @@ const typeOf = (desc: string): LoanTxnType =>
   : /\bFEE\b|CHARGE/i.test(desc) ? "fee"
   : /CASH ADVANCE|DRAWDOWN|REDRAW/i.test(desc) ? "drawdown"
   : /REPAY|PAYMENT|TRANSFER/i.test(desc) ? "repayment" : "other";
+/** The bank's wording names interest and fees. For every other row the direction decides: money that leaves the loan is a
+ *  drawing, whether the bank calls it a redraw, a withdrawal or a transfer. */
+const byDirection = (type: LoanTxnType, out: boolean): LoanTxnType => (type === "interest" || type === "fee" ? type : out ? "drawdown" : "repayment");
 const interestOf = (txns: LoanTxn[]) => sum(txns.filter((x) => x.type === "interest").map((x) => x.amount));
 const rateOf = (text?: string) => (text ? +text : undefined);
 
@@ -26,7 +29,7 @@ export function parseStGeorge(pages: string[][]): LoanStatement {
     const next = cents(m[4]) * (m[5] ? -1 : 1);
     const amount = cents(m[3]);
     if (Math.abs(next - balance) !== amount) throw new Error(`${m[1]} 这一行的余额接不上`);
-    const type = typeOf(m[2]);
+    const type = byDirection(typeOf(m[2]), next > balance);
     // Interest credited back reduces the charge.
     txns.push({ date: auDate(m[1]), type, amount: type === "interest" && next < balance ? -amount : amount, desc: m[2] });
     balance = next;
@@ -59,7 +62,7 @@ export function parseAnz(pages: string[][]): LoanStatement {
     month = monthNo(m[2]);
     const debit = m[4] === "blank" ? 0 : cents(m[4]);
     const credit = m[5] === "blank" ? 0 : cents(m[5]);
-    const type = typeOf(m[3]);
+    const type = debit || credit ? byDirection(typeOf(m[3]), debit > 0) : typeOf(m[3]);
     txns.push({ date: iso(year, month, +m[1]), type, amount: type === "interest" ? debit - credit : debit || credit, desc: m[3] });
   }
   if (interestOf(txns) !== printed) throw new Error("逐笔利息和 Total interest 对不上");

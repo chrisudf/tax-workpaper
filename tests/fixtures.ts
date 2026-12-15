@@ -58,6 +58,12 @@ export const stGeorge = [[
   "01 Aug 2025 INTEREST 1,500.00 301,500.00", "02 Aug 2025 REPAYMT A/C TFR 2,000.00 299,500.00",
   "20 Nov 2025 DISCHARGE INT 500.00 300,000.00", "20 Nov 2025 LOAN DISCHARGE FEE 350.00 300,350.00", "20 Nov 2025 LOAN REPAYMENT 300,350.00 0.00",
 ]];
+/** The same loan with $50,000 taken out on 10 September under a name that does not say "redraw". */
+export const stGeorgeWithdrawal = [[
+  ...stGeorge[0].slice(0, 5), "300,000.00 + $2,000.00 + 50,350.00 - 352,350.00 = 0.00", ...stGeorge[0].slice(6, 10),
+  "10 Sep 2025 INTERNET WITHDRAWAL 50,000.00 349,500.00",
+  "20 Nov 2025 DISCHARGE INT 500.00 350,000.00", "20 Nov 2025 LOAN DISCHARGE FEE 350.00 350,350.00", "20 Nov 2025 LOAN REPAYMENT 350,350.00 0.00",
+]];
 export const anz = [[
   "ANZ HOME LOAN STATEMENT", "Account number 1234-56789", "09 DECEMBER 2025 TO 09 FEBRUARY 2026", "Opening balance -$200,000.00", "Closing balance $0.00", "Total interest -$1,700.00",
   "09 DEC INT RATE ON BORROWINGS 5.97% blank blank",
