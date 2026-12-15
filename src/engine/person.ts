@@ -1,5 +1,5 @@
 import { nameOf, newAbn, type Cents, type Doc, type Person, type Status, type Workpaper } from "../model.ts";
-import { daysBetween, maxDate, money, showDate, sum } from "../util.ts";
+import { daysBetween, daysIn, maxDate, money, showDate, sum } from "../util.ts";
 import { computeAbn, smallBusinessOffset, type AbnResult } from "./abn.ts";
 import { OTHER, WORK } from "./categories.ts";
 import { docsOf, type Issue, type PropertyResult } from "./property.ts";
@@ -142,14 +142,15 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
   const bases = wp.persons.map((p) => base(wp, p, rentals, r, issues));
   const family = wp.persons.length > 1 || wp.dependants > 0;
   const tier = tierOf(sum(bases.map((b) => b.surchargeIncome)), family, wp.dependants, r);
+  const yearDays = daysIn(r.period);
   const cover = bases.map((b) => {
     const seen = new Set<string>();
     const health = docsOf(b.mine, "healthStatement").filter((d) => d.parsed.fy === r.fy && !seen.has(JSON.stringify(d.parsed)) && seen.add(JSON.stringify(d.parsed)));
-    const days = health.length ? Math.min(365, sum(health.map((d) => d.parsed.hospitalDays))) : b.person.hospitalAllYear === undefined ? undefined : b.person.hospitalAllYear ? 365 : 0;
+    const days = health.length ? Math.min(yearDays, sum(health.map((d) => d.parsed.hospitalDays))) : b.person.hospitalAllYear === undefined ? undefined : b.person.hospitalAllYear ? yearDays : 0;
     return { health, days };
   });
   // The surcharge is only avoided on days when the whole family is covered, so one gap counts for both.
-  const uninsured = 365 - Math.min(365, ...cover.flatMap((c) => c.days ?? []));
+  const uninsured = yearDays - Math.min(yearDays, ...cover.flatMap((c) => c.days ?? []));
   const results = bases.map((b, i): PersonResult => {
     const p = b.person;
     const tax = incomeTax(b.taxable, r);
@@ -170,7 +171,11 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
     if (rebate === null) b.issue("check", "rebate", "私保 rebate 还算不了", `${r.label} 4 月 1 日后的比例还没公布。`);
     else if (rebate < 0) b.issue("info", "rebate", `私保 rebate 要退回 ${money(-rebate)}`, `家庭收入在第 ${tier} 档，保险公司平时按更低的档位减了保费。想避免下一年再补，可以让保险公司调高档位。`);
     if (!health.length && p.hospitalAllYear === undefined) b.issue("check", "health", "没说有没有私人医院险", "请上传 Private Health Insurance Statement，或者在基本情况里回答。收入超过门槛又没有医院险，要多交 1%–1.5%。");
-    const mls = Math.round(((b.taxable + b.rfb) * MLS_RATE[tier] * uninsured) / 365);
+    // Medicare Levy Act s 8D(3): with a spouse, the surcharge only reaches someone whose own income for surcharge purposes is
+    // above the amount that is also the levy's low-income threshold, however high the family's income is.
+    const spared = bases.length > 1 && b.surchargeIncome <= r.medicareLower * 100;
+    const mls = spared ? 0 : Math.round(((b.taxable + b.rfb) * MLS_RATE[tier] * uninsured) / yearDays);
+    if (spared && tier && uninsured) b.issue("info", "mlsspared", "本人不用交 Medicare levy surcharge", `家庭收入在第 ${tier} 档，但本人用来算附加税的收入是 ${money(b.surchargeIncome)}，不超过 ${money(r.medicareLower * 100)}，所以本人免交。前提是整个财年都有配偶；年中才结婚或分开的，这条不适用。`);
     if (mls) b.issue("check", "mls", `要交 Medicare levy surcharge ${money(mls)}`, `家里有人 ${uninsured} 天没有合格的医院险，第 ${tier} 档税率 ${MLS_RATE[tier] * 100}%。家庭里每个人都要有医院险才能免。`);
 
     const outcome = b.withheld + instalments + b.franking + (rebate ?? 0) - (tax - offset - smallBusiness - fito + medicare + mls);

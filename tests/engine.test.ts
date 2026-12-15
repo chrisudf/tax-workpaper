@@ -382,6 +382,23 @@ describe("person", () => {
     });
     expect(compute(w).persons.map((p) => p.mls)).toEqual([2_550_00, 2_550_00]);
   });
+  it("spares a spouse whose own income for the surcharge is $28,011 or less", () => {
+    const w = paper([], (x) => {
+      x.properties = [];
+      x.persons.forEach((p, i) => { p.manualSalary = { gross: i ? 28_011_00 : 250_000_00, withheld: 0, rfb: 0, resc: 0 }; p.hospitalAllYear = false; });
+    });
+    // $278,011 together is tier 2: 1.25% for the one who earns it.
+    expect(compute(w).persons.map((p) => p.mls)).toEqual([3_125_00, 0]);
+    expect(keys(w, "info")).toContain("b:mlsspared");
+    // Fringe benefits count towards the person's own income.
+    w.persons[1].manualSalary!.rfb = 4_000_00;
+    expect(compute(w).persons[1].mls).toBe(Math.round(32_011_00 * 0.0125));
+    // A single parent has no spouse to lean on.
+    w.persons = [w.persons[1]];
+    w.dependants = 1;
+    w.persons[0].manualSalary = { gross: 20_000_00, withheld: 0, rfb: 190_000_00, resc: 0 };
+    expect(compute(w).persons[0].mls).toBe(Math.round(210_000_00 * 0.01));
+  });
   it("keeps the final income statement when an early copy is uploaded too", () => {
     const w = alone(() => {}, [doc(f.incomeStatement({ ready: false, gross: "99,800.00" })), doc(f.incomeStatement())]);
     expect(me(w).taxable).toBe(100_000_00);
