@@ -62,4 +62,5 @@
 ## 14. 从贷款账户出去的钱不都是借款
 - 现象：转贷时多还了几千块，账户变成贷方余额，银行销户时退回，被当成"又提了一笔"，提示利息可能不能抵。
 - 做法：看这一行之后还欠不欠银行钱：还欠才算提款，不欠就是退回自己多付的钱。只用虚构数据测不出来，改贷款规则后要拿真实对账单前后对比一遍。
-- 已固化为：`tests/parsers.test.ts` 的 "does not call an overpayment handed back after the payout a drawing"。
+- 同一笔退款还有另一头：还清金额也要减掉它，不然转贷多借的钱会少算。改了一处分类，要查还有哪里在用这笔钱。
+- 已固化为：`tests/parsers.test.ts` 的 "does not call an overpayment handed back after the payout a drawing"，`tests/engine.test.ts` 的 "leaves an overpayment the bank hands back out of the payout"。

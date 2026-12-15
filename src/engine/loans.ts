@@ -7,7 +7,8 @@ export interface LoanYear {
   key: string; lender: string; account: string; setup: LoanSetup; docIds: string[];
   /** First and last day the loan is known to have had a balance. `closed` = the last statement shows it paid out. */
   active: Period; opened?: ISODate; closed?: ISODate;
-  drawn: Cents; payout: Cents; laterDraws: LoanTxn[];
+  /** `payout` = what it took to clear the loan. `refunded` = paid on top of that and handed back, or still sitting in the account. */
+  drawn: Cents; payout: Cents; refunded: Cents; laterDraws: LoanTxn[];
   interest: Cents; interestSource: "stated" | "rows"; interestMismatch?: { stated: Cents; rows: Cents };
   fees: LoanTxn[];
   /** Days in the income year, while the loan was open, that no uploaded statement covers. */
@@ -62,6 +63,9 @@ export function loanYears(wp: Workpaper, r: YearRules): LoanYear[] {
     const opened = first.opening === 0 && !typed.has(first) ? draws[0]?.date : undefined;
     const lastPaid = txns.filter((t) => t.type === "repayment").at(-1);
     const closed = last.closing <= 0 && !typed.has(last) && lastPaid && (last.opening > 0 || opened) ? lastPaid.date : undefined;
+    const paid = closed ? Math.max(...txns.filter((t) => t.type === "repayment" && t.date === closed).map((t) => t.amount)) : 0;
+    // The parsers type money that leaves an account with nothing owing as "other": an overpayment going back.
+    const refunded = closed ? Math.min(paid, sum(txns.filter((t) => t.type === "other" && t.date >= closed).map((t) => t.amount)) - last.closing) : 0;
     const active = { from: opened ?? first.period.from, to: closed ?? last.period.to };
     // An open loan is expected to run through the whole year; a closed one only until it was paid out.
     const window = { from: maxDate(r.period.from, opened ?? r.period.from), to: minDate(r.period.to, closed ?? r.period.to) };
@@ -76,7 +80,7 @@ export function loanYears(wp: Workpaper, r: YearRules): LoanYear[] {
       key, lender: last.lender, account: last.account, setup: wp.loans[key] ?? emptySetup(), docIds: docs.map((d) => d.id),
       active, ...(opened && { opened }), ...(closed && { closed }),
       drawn: opened ? draws[0].amount : 0,
-      payout: closed ? Math.max(...txns.filter((t) => t.type === "repayment" && t.date === closed).map((t) => t.amount)) : 0,
+      payout: paid - refunded, refunded,
       laterDraws: draws.filter((t) => inYear(t) && t !== draws[opened ? 0 : -1]),
       interest: stated ?? rows, interestSource: stated === undefined ? "rows" : "stated",
       ...(stated !== undefined && !missing.length && stated !== rows && { interestMismatch: { stated, rows } }),
