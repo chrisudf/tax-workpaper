@@ -113,10 +113,10 @@ export function parseDepreciation(pages: string[][]): DepreciationSchedule {
     if (/Summary of Entitlements/.test(line) && !/\. \./.test(line)) method = /Prime/.test(line) ? "PC" : "DV";
     else if (/^\d+\. /.test(line)) method = null;
     // Year | from to | effective life | pool | TOTAL DIV 40 | CAPITAL WORKS | total | (not eligible) div 40 | cumulative
-    const m = line.match(/^\d+\+? \d{1,2}\/\d{1,2}\/\d{4} to 30\/6\/(\d{4})\+?(?: \(\d+ days\))? ([\d,.]+) ([\d,.]+) ([\d,.]+) ([\d,.]+) ([\d,.]+) /);
+    const m = line.match(/^\d+\+? (\d{1,2}\/\d{1,2}\/\d{4}) to 30\/6\/(\d{4})\+?(?: \(\d+ days\))? ([\d,.]+) ([\d,.]+) ([\d,.]+) ([\d,.]+) ([\d,.]+) /);
     if (!m || !method) continue;
-    const row = { method, fy: +m[1], div40: cents(m[4]), div43: cents(m[5]) };
-    if (Math.abs(row.div40 + row.div43 - cents(m[6])) > 2) throw new Error(`${m[1]} 年的合计对不上`);
+    const row = { method, fy: +m[2], from: auDate(m[1]), div40: cents(m[5]), div43: cents(m[6]) };
+    if (Math.abs(row.div40 + row.div43 - cents(m[7])) > 2) throw new Error(`${m[2]} 年的合计对不上`);
     rows.push(row);
   }
   if (!rows.length) throw new Error("找不到折旧年度表");

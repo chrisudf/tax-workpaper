@@ -295,6 +295,29 @@ describe("property", () => {
     expect(sheet.filter((x) => x.field.startsWith("Low-value pool")).map((x) => [x.section, x.value])).toEqual([["Alex Sample · 抵扣", "49.50"], ["Blair Sample · 抵扣", "33.00"]]);
     expect(sheet.some((x) => x.field === "Deductions for decline in value")).toBe(false);
   });
+  it("counts holding costs for the days the property was let, unless the rest of the year was before buying it", () => {
+    const boc = "Bank of China 100000000000001";
+    const w = paper([doc(f.rates()), doc(f.insurance()), doc(f.depreciation), doc(f.boc())], (x) => {
+      x.properties[0].availableFrom = "2025-09-01";
+      x.loans = { [boc]: { purpose: "property", propertyId: "h", deductiblePct: 100, borrowingNone: true } };
+    });
+    // Let for 303 of 365 days; the July to September rates notice covers 30 of them out of 92.
+    const part = (x: number, days = 303, of = 365) => Math.round((x * days) / of);
+    const all = () => ["councilRates", "insurance", "declineInValue", "capitalWorks", "interest"].map((c) => total(w, c));
+    expect(keys(w, "fix")).toContain("h:partyear");
+    expect(all()).toEqual([part(500_00, 30, 92), part(1_100_00), part(1_000_00), part(3_000_00), part(1_000_05)]);
+    w.properties[0].partYear = "private";
+    expect(all()[0]).toBe(part(500_00, 30, 92));
+    expect(compute(w).issues.find((i) => i.key === "h:partyear")).toMatchObject({ level: "check" });
+    expect(compute(w).properties[0].lines.find((l) => l.category === "interest")).toMatchObject({ status: "review" });
+    w.properties[0].partYear = "notOwned";
+    expect(all()).toEqual([500_00, 1_100_00, 1_000_00, 3_000_00, 1_000_05]);
+    expect(keys(w)).not.toContain("h:partyear");
+    // A report whose first year starts on the day the property was first let needs no further cut.
+    w.properties[0].partYear = "private";
+    w.docs[2] = doc([f.depreciation[0], f.depreciation[1].map((l) => l.replace("2 1/7/2025 to 30/6/2026 900.00", "2 1/9/2025 to 30/6/2026 (303 days) 900.00"))]);
+    expect([total(w, "declineInValue"), total(w, "capitalWorks")]).toEqual([1_000_00, 3_000_00]);
+  });
   it("takes last year's premium from a renewal notice sent in the last quarter", () => {
     expect(total(paper([doc(f.insurance())]), "insurance")).toBe(1_100_00);
     expect(total(paper([doc(f.insurance("5 August 2025"))]), "insurance")).toBe(1_200_00);

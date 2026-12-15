@@ -55,7 +55,8 @@ export interface InsuranceNotice {
 }
 export interface DepreciationSchedule {
   kind: "depreciationSchedule"; address: string;
-  rows: { method: "DV" | "PC"; fy: number; div40: Cents; div43: Cents }[];
+  /** `from` = the first day the row covers, which is later than 1 July in the year the report starts. */
+  rows: { method: "DV" | "PC"; fy: number; from?: ISODate; div40: Cents; div43: Cents }[];
 }
 export interface HealthStatement {
   kind: "healthStatement"; name: string; fy: number; hospitalDays: number;
@@ -134,6 +135,8 @@ export interface Property {
   id: string; name: string; address: string; strata: boolean;
   /** First and last day the property was rented or genuinely available for rent. */
   availableFrom?: ISODate; availableTo?: ISODate; weeksRented?: number;
+  /** The rest of the income year: "private" = held but not let (lived in, left empty, renovated); "notOwned" = not bought yet, or sold. */
+  partYear?: "private" | "notOwned";
   /** Person id -> ownership %. */
   shares: Record<string, number>;
   depreciationMethod: "DV" | "PC";

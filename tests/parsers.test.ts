@@ -50,9 +50,9 @@ describe("readDocument", () => {
   });
   it("reads both depreciation methods and ignores the contents page and later tables", () => {
     expect(read(f.depreciation).rows).toEqual([
-      { method: "DV", fy: 2025, div40: 320_00, div43: 1_000_00 },
-      { method: "DV", fy: 2026, div40: 1_000_00, div43: 3_000_00 },
-      { method: "PC", fy: 2026, div40: 600_00, div43: 3_000_00 },
+      { method: "DV", fy: 2025, from: "2025-03-01", div40: 320_00, div43: 1_000_00 },
+      { method: "DV", fy: 2026, from: "2025-07-01", div40: 1_000_00, div43: 3_000_00 },
+      { method: "PC", fy: 2026, from: "2025-07-01", div40: 600_00, div43: 3_000_00 },
     ]);
   });
   it("folds GST into its expense and treats a tenant's refund as income", () => {

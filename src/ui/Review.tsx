@@ -127,6 +127,12 @@ function PropertyCard({ p, wp, set, edit, label }: { p: PropertyResult; set: (f:
         <Field label="地址" wide hint="账单按街道门牌和单元号匹配">{(id) => <input id={id} value={q.address} onChange={(e) => set((x) => { x.address = e.target.value; })} />}</Field>
         <Field label="首次可出租的日期" hint="招租广告挂出来就算">{(id) => <DateInput id={id} value={q.availableFrom} onChange={(v) => set((x) => { x.availableFrom = v; })} />}</Field>
         <Field label="停止出租的日期" hint="还在出租就空着">{(id) => <DateInput id={id} value={q.availableTo} onChange={(v) => set((x) => { x.availableTo = v; })} />}</Field>
+        {p.partYear && (
+          <Field label="其余时间，房子在自己手里吗" hint="在自己手里的，利息、市政费、保险、折旧按可出租的天数抵">{(id) => (
+            <Select<NonNullable<Property["partYear"]> | ""> id={id} value={q.partYear ?? ""} onChange={(v) => set((x) => { if (v) x.partYear = v; else delete x.partYear; })}
+              options={[["", "还没回答（先按分摊算）"], ["private", "在：自住、空着没招租、装修"], ["notOwned", "不在：还没买，或已经卖了"]]} />
+          )}</Field>
+        )}
         <Field label={`${label} 出租了几周`}>{(id) => <Num id={id} value={q.weeksRented} max={53} suffix="周" onChange={(v) => set((x) => { x.weeksRented = v; })} />}</Field>
         {wp.persons.map((x) => <Field key={x.id} label={`${nameOf(x)}的产权比例`}>{(id) => <Num id={id} value={q.shares[x.id] ?? 0} max={100} suffix="%" onChange={(v) => set((y) => { y.shares[x.id] = v ?? 0; })} />}</Field>)}
         <Field label="折旧方法" hint="第一年选定后不能换">{(id) => <Select id={id} value={q.depreciationMethod} onChange={(v) => set((x) => { x.depreciationMethod = v; })} options={[["DV", "余额递减法（Diminishing value）"], ["PC", "直线法（Prime cost）"]]} />}</Field>
