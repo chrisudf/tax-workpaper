@@ -1,7 +1,9 @@
+import { Fragment } from "react";
 import { OTHER, WORK } from "../engine/categories.ts";
 import { SOURCES } from "../engine/rules.ts";
 import { nameOf, type OtherKind, type Person, type WorkItem } from "../model.ts";
 import { money } from "../util.ts";
+import { Contractor } from "./Contractor.tsx";
 import { DateInput, Ext, Field, Money, Num, Select } from "./fields.tsx";
 import type { StepProps } from "./App.tsx";
 
@@ -12,17 +14,22 @@ export function Work({ wp, r, edit }: StepProps) {
   const rate = r.rules.wfhRate;
   return (
     <>
-      <p className="lead">三条都满足才能报：自己掏的钱、公司没报销；和现在这份工作直接相关；有记录。</p>
+      <p className="lead">工作支出三条都满足才能报：自己掏的钱、公司没报销；和现在这份工作直接相关；有记录。</p>
       {r.rules.standardDeduction > 0 && (
         <div className="callout"><b>{r.rules.label} 起有 $1,000 标准扣除。</b> 自动给，不用收据。工作支出合计不到 $1,000 的不用逐项报；超过才值得填。工会费、捐款、投资房不受影响。<Ext href={SOURCES.standard}>ATO 说明</Ext></div>
       )}
-      {wp.persons.map((p, i) => <PersonWork key={p.id} p={p} i={i} rate={rate} edit={edit} taxable={r.persons[i].taxable} marginal={r.persons[i].marginal} />)}
+      {wp.persons.map((p, i) => (
+        <Fragment key={p.id}>
+          {p.hasAbnIncome && <Contractor p={p} result={r.persons[i]} rules={r.rules} set={(f) => edit((d) => f(d.persons[i]))} />}
+          <PersonWork p={p} i={i} rate={rate} edit={edit} taxable={r.persons[i].taxable} marginal={r.persons[i].marginal} />
+        </Fragment>
+      ))}
       <section className="card">
         <h2>常见的错误</h2>
         <ul>
           <li>用了固定费率，又单独报网费、电话费、电费、墨盒：重复了。</li>
           <li>普通衣服、上下班通勤、健身、午饭：不能报。</li>
-          <li>“$300 以内不用收据”不是人人都能白拿 $300：钱要真的花了，还要说得出怎么算的。</li>
+          {!r.rules.standardDeduction && <li>“$300 以内不用收据”不是人人都能白拿 $300：钱要真的花了，还要说得出怎么算的。</li>}
           <li>夫妻两人报一样的数字：ATO 一眼能看出来是抄的。</li>
         </ul>
         <p className="hint"><Ext href={SOURCES.wfh}>ATO：在家办公固定费率</Ext></p>
@@ -36,7 +43,7 @@ function PersonWork({ p, i, rate, edit, taxable, marginal }: { p: Person; i: num
   return (
     <section className="card">
       <div className="row head"><h2>{nameOf(p)}</h2><p className="hint">应税收入 {money(taxable)}，每多抵 $100 约省 ${(100 * (marginal + (taxable ? 0.02 : 0))).toFixed(0)}</p></div>
-      <h3>工作支出</h3>
+      <h3>{p.hasAbnIncome ? "上班的工作支出（和 ABN 无关的）" : "工作支出"}</h3>
       {p.work.map((w, j) => {
         const up = (patch: Partial<WorkItem>) => set((x) => { Object.assign(x.work[j], patch); });
         return (

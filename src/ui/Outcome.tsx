@@ -40,7 +40,7 @@ export function Outcome({ wp, r, files, go }: StepProps) {
         </table>
       </section>
       <section className="card"><h2>规则来源</h2>
-        <p>{r.rules.label} 的税率和门槛在 2026 年 12 月 15 日对照 ATO 网页核过：<Ext href={SOURCES.rates}>税率</Ext>、<Ext href={SOURCES.medicare}>Medicare levy 减免</Ext>、<Ext href={SOURCES.mls}>医保附加税</Ext>、<Ext href={SOURCES.phi}>私保 rebate</Ext>、<Ext href={SOURCES.rental}>投资房费用</Ext>。低收入抵免（LITO）的公式只查到二手资料。</p>
+        <p>{r.rules.label} 的税率和门槛在 2026 年 12 月 15 日对照 ATO 网页核过：<Ext href={SOURCES.rates}>税率</Ext>、<Ext href={SOURCES.medicare}>Medicare levy 减免</Ext>、<Ext href={SOURCES.mls}>医保附加税</Ext>、<Ext href={SOURCES.phi}>私保 rebate</Ext>、<Ext href={SOURCES.rental}>投资房费用</Ext>、<Ext href={SOURCES.psi}>PSI</Ext>、<Ext href={SOURCES.losses}>经营亏损</Ext>、<Ext href={SOURCES.smallBusiness}>小企业抵免</Ext>、<Ext href={SOURCES.assets}>设备折旧</Ext>。低收入抵免（LITO）的公式只查到二手资料。</p>
       </section>
     </>
   );
@@ -49,9 +49,9 @@ export function Outcome({ wp, r, files, go }: StepProps) {
 function PersonCard({ p, label }: { p: PersonResult; label: string }) {
   const of = (s: string) => sum(p.lines.filter((l) => l.section === s).map((l) => l.amount));
   const rows: [string, number | null][] = [
-    ["收入", of("income")], ["投资房净额（自己的份额）", p.rentNet], ["抵扣", -of("deduction")], ["应税收入", p.taxable],
-    ["所得税", -p.tax], ["低收入抵免", p.lito], ["Medicare levy", -p.medicare], ["医保附加税（MLS）", -p.mls], ["私保 rebate 调整", p.rebate],
-    ["海外税抵免和 franking credit", p.credits], ["已预扣税", p.withheld],
+    ["收入", of("income")], ["投资房净额（自己的份额）", p.rentNet], ["ABN 净收入", p.abn?.counted ?? 0], ["抵扣", -of("deduction")], ["应税收入", p.taxable],
+    ["所得税", -p.tax], ["低收入抵免", p.lito], ["小企业抵免", p.smallBusiness], ["Medicare levy", -p.medicare], ["医保附加税（MLS）", -p.mls], ["私保 rebate 调整", p.rebate],
+    ["海外税抵免和 franking credit", p.credits], ["已预扣税", p.withheld], ["已按季度预缴", p.instalments],
   ];
   return (
     <section className="card">

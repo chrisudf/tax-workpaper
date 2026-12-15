@@ -316,9 +316,9 @@ describe("person", () => {
     w.docs[0].personId = "a";
     expect(me(w).taxable).toBe(100_000_00);
   });
-  it("never hides unsupported ABN income, and caps foreign tax at $1,000", () => {
+  it("asks for ABN details once the box is ticked, and caps foreign tax at $1,000", () => {
     const w = alone((x) => { x.persons[0].hasAbnIncome = true; x.persons[0].other = [{ id: "f", kind: "foreignTax", note: "", amount: 3_000_00, status: "estimate" }]; });
-    expect(keys(w, "fix")).toEqual(expect.arrayContaining(["a:abn", "a:fito"]));
+    expect(keys(w, "fix")).toEqual(expect.arrayContaining(["a:abn:empty", "a:fito"]));
     expect(me(w).credits).toBe(1_000_00);
   });
   it("groups unknown files, and asks again when another one arrives", () => {
@@ -332,8 +332,8 @@ describe("person", () => {
   });
   it("moves a settled issue to the end and keeps the note", () => {
     const w = alone((x) => { x.persons[0].hasAbnIncome = true; });
-    settle(w, "a:abn", "没有了");
-    expect(compute(w).issues.at(-1)).toMatchObject({ key: "a:abn", settled: "没有了" });
+    settle(w, "a:abn:empty", "没有了");
+    expect(compute(w).issues.at(-1)).toMatchObject({ key: "a:abn:empty", settled: "没有了" });
   });
 });
 

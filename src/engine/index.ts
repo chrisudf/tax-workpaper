@@ -94,6 +94,8 @@ export function fillingSheet(r: Result): SheetRow[] {
         rows.push({ section, field: RENTAL[c].en, label: RENTAL[c].zh, value: dollars(ls.reduce((a, l) => a + l.amount, 0)), status, source: explain(ls) });
       }
     }
+    for (const x of p.abn?.rows ?? []) rows.push({ ...x, section: `${who} · ${x.section}`, value: typeof x.value === "number" ? dollars(x.value) : x.value });
+    if (p.instalments) rows.push({ section: `${who} · 收入和抵免`, field: "PAYG instalments（myTax 自动带入）", label: "已经按季度预缴的税", value: dollars(p.instalments), status: "estimate", source: "和 BAS 上的 T7 或 T9 核对" });
     for (const l of p.lines.filter((x) => x.section === "deduction")) rows.push({ section: `${who} · 抵扣`, field: l.field, label: l.label, value: dollars(l.amount), status: l.status, source: l.source });
   }
   return rows;

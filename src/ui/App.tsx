@@ -20,7 +20,7 @@ export interface StepProps {
 }
 const STEPS = [
   { title: "基本情况", view: Basics }, { title: "上传文件", view: Upload }, { title: "核对房产和贷款", view: Review },
-  { title: "工作支出和其他", view: Work }, { title: "对账", view: Issues }, { title: "结果和填写表", view: Outcome },
+  { title: "工作支出、ABN 和其他", view: Work }, { title: "对账", view: Issues }, { title: "结果和填写表", view: Outcome },
 ];
 
 export function App() {
