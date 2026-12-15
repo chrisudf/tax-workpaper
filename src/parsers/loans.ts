@@ -10,8 +10,9 @@ const typeOf = (desc: string): LoanTxnType =>
   : /CASH ADVANCE|DRAWDOWN|REDRAW/i.test(desc) ? "drawdown"
   : /REPAY|PAYMENT|TRANSFER/i.test(desc) ? "repayment" : "other";
 /** The bank's wording names interest and fees. For every other row the direction decides: money that leaves the loan is a
- *  drawing, whether the bank calls it a redraw, a withdrawal or a transfer. */
-const byDirection = (type: LoanTxnType, out: boolean): LoanTxnType => (type === "interest" || type === "fee" ? type : out ? "drawdown" : "repayment");
+ *  drawing, whether the bank calls it a redraw, a withdrawal or a transfer. `owing` = the loan is in debt after the row: without
+ *  that, the bank has only handed back what was overpaid, usually just after a payout, and nothing was borrowed. */
+const byDirection = (type: LoanTxnType, out: boolean, owing: boolean): LoanTxnType => (type === "interest" || type === "fee" ? type : !out ? "repayment" : owing ? "drawdown" : "other");
 const interestOf = (txns: LoanTxn[]) => sum(txns.filter((x) => x.type === "interest").map((x) => x.amount));
 const rateOf = (text?: string) => (text ? +text : undefined);
 
@@ -30,7 +31,7 @@ export function parseStGeorge(pages: string[][]): LoanStatement {
     const next = cents(m[4]) * (m[5] ? -1 : 1);
     const amount = cents(m[3]);
     if (Math.abs(next - balance) !== amount) throw new Error(tr(`${m[1]} 这一行的余额接不上`, `The balance on the ${m[1]} row does not follow from the row before`));
-    const type = byDirection(typeOf(m[2]), next > balance);
+    const type = byDirection(typeOf(m[2]), next > balance, next > 0);
     // Interest credited back reduces the charge.
     txns.push({ date: auDate(m[1]), type, amount: type === "interest" && next < balance ? -amount : amount, desc: m[2] });
     balance = next;
@@ -57,13 +58,13 @@ export function parseAnz(pages: string[][]): LoanStatement {
   let year = +p[3];
   let month = 0;
   for (const line of lines) {
-    const m = line.match(/^(\d{2}) ([A-Z]{3}) (.+?) (blank|[\d,]+\.\d{2}) (blank|[\d,]+\.\d{2}) ([\d,]+\.\d{2})(?:DR|CR)?$/);
+    const m = line.match(/^(\d{2}) ([A-Z]{3}) (.+?) (blank|[\d,]+\.\d{2}) (blank|[\d,]+\.\d{2}) ([\d,]+\.\d{2})(DR|CR)?$/);
     if (!m || !monthNo(m[2])) continue;
     if (monthNo(m[2]) < month) year++;
     month = monthNo(m[2]);
     const debit = m[4] === "blank" ? 0 : cents(m[4]);
     const credit = m[5] === "blank" ? 0 : cents(m[5]);
-    const type = debit || credit ? byDirection(typeOf(m[3]), debit > 0) : typeOf(m[3]);
+    const type = debit || credit ? byDirection(typeOf(m[3]), debit > 0, m[7] === "DR") : typeOf(m[3]);
     txns.push({ date: iso(year, month, +m[1]), type, amount: type === "interest" ? debit - credit : debit || credit, desc: m[3] });
   }
   if (interestOf(txns) !== printed) throw new Error(tr("逐笔利息和 Total interest 对不上", "The interest rows do not add up to Total interest"));

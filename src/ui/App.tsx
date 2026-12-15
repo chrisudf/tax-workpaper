@@ -82,7 +82,8 @@ export function App() {
   useEffect(() => {
     if (!auto || !dirty) return;
     const timer = setTimeout(() => {
-      keep(wp, files).then(() => { setKept(Date.now()); setDirty(false); })
+      // Something typed while the copy was being written is not in it: stay dirty, and its own timer saves it.
+      keep(wp, files).then(() => { setKept(Date.now()); if (latest.current === wp) setDirty(false); })
         .catch(() => setNote({ zh: "自动保存没成功：浏览器的存储空间不够，或者开着无痕模式。请用“保存进度”存成文件。", en: "Saving automatically did not work: the browser is out of storage space, or it is in private browsing. Use \"Save progress\" to save a file instead." }));
     }, 600);
     return () => clearTimeout(timer);
@@ -90,7 +91,9 @@ export function App() {
   const toggleAuto = (on: boolean) => {
     if (on) { turnOn(); setAuto(true); setDirty(true); return; }
     if (!confirm(tr("会删掉这个浏览器里保存的进度和原始文件。页面上现在的内容不受影响。继续吗？", "This deletes the saved progress and original files kept in this browser. What is on the page now is not affected. Continue?"))) return;
-    void turnOff().then(() => { setAuto(false); setKept(undefined); setDirty(true); });
+    // Off first: a save still waiting for its moment must not put the originals back after they were deleted.
+    setAuto(false); setKept(undefined); setDirty(true);
+    void turnOff();
   };
 
   const open = async (file?: File) => {

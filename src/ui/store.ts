@@ -39,8 +39,8 @@ export function turnOff(): Promise<void> {
   return new Promise((ok) => { const req = indexedDB.deleteDatabase(NAME); req.onsuccess = req.onerror = req.onblocked = () => ok(); });
 }
 
-/** Write the workpaper, add the originals that are not stored yet and drop the ones whose document is gone. */
-export const keep = (wp: Workpaper, files: Map<string, File>) => within("readwrite", (t) => {
+/** Write the workpaper (unless saving was switched off meanwhile), add the originals that are not stored yet and drop the ones whose document is gone. */
+export const keep = async (wp: Workpaper, files: Map<string, File>): Promise<void> => storeOn() ? within("readwrite", (t) => {
   t.objectStore("state").put({ wp, at: Date.now() }, "workpaper");
   const store = t.objectStore("files");
   const wanted = new Set(wp.docs.map((d) => d.hash));
@@ -51,7 +51,7 @@ export const keep = (wp: Workpaper, files: Map<string, File>) => within("readwri
     for (const h of wanted) { const f = files.get(h); if (f && !have.has(h)) store.put(f, h); }
   };
   return () => undefined;
-});
+}) : undefined;
 
 export const restore = () => within("readonly", (t): () => { wp: unknown; at: number; files: Map<string, File> } | null => {
   const state = t.objectStore("state").get("workpaper");

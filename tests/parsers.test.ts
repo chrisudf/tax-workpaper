@@ -93,6 +93,13 @@ describe("readDocument", () => {
       ["2025-12-20", "interest", 900_00], ["2026-01-10", "drawdown", 10_000_00], ["2026-01-20", "interest", 800_00], ["2026-02-05", "repayment", 201_700_00],
     ]);
   });
+  it("does not call an overpayment handed back after the payout a drawing", () => {
+    const anz = [f.anz[0].flatMap((l) => l === "05 FEB TRANSFER blank 201,700.00 0.00" ? ["05 FEB TRANSFER blank 208,700.00 7,000.00", "07 FEB REFUND 7,000.00 blank 0.00"] : [l])];
+    expect(read(anz).txns.slice(-2).map((t: any) => [t.type, t.amount])).toEqual([["repayment", 208_700_00], ["other", 7_000_00]]);
+    const stGeorge = [f.stGeorge[0].flatMap((l) => l.includes("+ 350.00 -") ? ["300,000.00 + $2,000.00 + 1,350.00 - 303,350.00 = 0.00"]
+      : l === "20 Nov 2025 LOAN REPAYMENT 300,350.00 0.00" ? ["20 Nov 2025 LOAN REPAYMENT 301,350.00 1,000.00 CR", "21 Nov 2025 REFUND 1,000.00 0.00"] : [l])];
+    expect(read(stGeorge).txns.slice(-2).map((t: any) => [t.type, t.amount])).toEqual([["repayment", 301_350_00], ["other", 1_000_00]]);
+  });
   it("rolls the year over in an ANZ statement and reads the yearly summary", () => {
     const s = read(f.anz);
     expect(s.txns.map((t: any) => t.date)).toEqual(["2025-12-20", "2026-01-20", "2026-02-05"]);
