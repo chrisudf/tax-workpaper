@@ -1,0 +1,63 @@
+import { Fragment } from "react";
+import { fillingSheet, toCsv, type SheetRow } from "../engine/index.ts";
+import type { PersonResult } from "../engine/person.ts";
+import { SOURCES } from "../engine/rules.ts";
+import { money, sum } from "../util.ts";
+import { download, evidenceZip } from "./files.ts";
+import { Ext, Tag } from "./fields.tsx";
+import type { StepProps } from "./App.tsx";
+
+export function Outcome({ wp, r, files, go }: StepProps) {
+  const rows = fillingSheet(r);
+  const must = r.issues.filter((i) => i.level === "fix" && !i.settled);
+  const lost = wp.docs.filter((d) => !files.has(d.hash)).length;
+  const sections = [...new Set(rows.map((x) => x.section))].map((s): [string, SheetRow[]] => [s, rows.filter((x) => x.section === s)]);
+  return (
+    <>
+      {must.length > 0 && <div className="callout fix"><b>还有 {must.length} 项必须处理，下面的数字还不能用来申报。</b> <button className="link" onClick={() => go(4)}>去对账</button></div>}
+      <div className="results">{r.persons.map((p) => <PersonCard key={p.person.id} p={p} label={r.rules.label} />)}</div>
+
+      <section className="card">
+        <div className="row head"><h2>myTax 填写表</h2>
+          <div className="acts">
+            <button onClick={() => download(`填写表-${r.rules.label}.csv`, toCsv(rows), "text/csv")}>导出 CSV</button>
+            <button onClick={() => print()}>打印</button>
+            <button className="primary" disabled={!wp.docs.length} onClick={() => void evidenceZip(wp, r, files)}>下载凭证包</button>
+          </div></div>
+        <p>左边是 myTax 里的栏目名，照着填。投资房的金额是整处物业的，myTax 会按产权比例自己算，<b>两个人都填同样的数字</b>。预填的数字和这里不一样时，先查清原因再改。 <Ext href={SOURCES.myTaxRent}>ATO：Rent 怎么填</Ext></p>
+        <p className="hint">凭证包里是原始文件，上面有 TFN、账号和地址，别随便发给人。凭证要保存 5 年。{lost > 0 && ` 有 ${lost} 个文件这次没有打开原件，不会进凭证包；把同样的文件再拖进第 2 步就行。`}</p>
+        <table className="sheet">
+          <thead><tr><th>myTax 栏目</th><th>说明</th><th className="r">填写</th><th>状态</th></tr></thead>
+          <tbody>{sections.map(([s, list]) => (
+            <Fragment key={s}>
+              <tr className="sec"><th colSpan={4}>{s}</th></tr>
+              {list.map((x, i) => (
+                <tr key={i}><th scope="row" lang="en">{x.field}</th><td>{x.label}{x.source && <small>{x.source}</small>}</td><td className="r">{x.status ? Number(x.value).toLocaleString("en-AU", { minimumFractionDigits: 2 }) : x.value}</td><td>{x.status && <Tag status={x.status} />}</td></tr>
+              ))}
+            </Fragment>
+          ))}</tbody>
+        </table>
+      </section>
+      <section className="card"><h2>规则来源</h2>
+        <p>{r.rules.label} 的税率和门槛在 2026 年 12 月 15 日对照 ATO 网页核过：<Ext href={SOURCES.rates}>税率</Ext>、<Ext href={SOURCES.medicare}>Medicare levy 减免</Ext>、<Ext href={SOURCES.mls}>医保附加税</Ext>、<Ext href={SOURCES.phi}>私保 rebate</Ext>、<Ext href={SOURCES.rental}>投资房费用</Ext>。低收入抵免（LITO）的公式只查到二手资料。</p>
+      </section>
+    </>
+  );
+}
+
+function PersonCard({ p, label }: { p: PersonResult; label: string }) {
+  const of = (s: string) => sum(p.lines.filter((l) => l.section === s).map((l) => l.amount));
+  const rows: [string, number | null][] = [
+    ["收入", of("income")], ["投资房净额（自己的份额）", p.rentNet], ["抵扣", -of("deduction")], ["应税收入", p.taxable],
+    ["所得税", -p.tax], ["低收入抵免", p.lito], ["Medicare levy", -p.medicare], ["医保附加税（MLS）", -p.mls], ["私保 rebate 调整", p.rebate],
+    ["海外税抵免和 franking credit", p.credits], ["已预扣税", p.withheld],
+  ];
+  return (
+    <section className="card">
+      <h2>{p.person.name || "本人"} <small>{label}</small></h2>
+      <p className={`big ${p.outcome < 0 ? "pay" : "refund"}`}>{p.outcome < 0 ? "要补" : "可退"} {money(Math.abs(p.outcome))}</p>
+      <table><tbody>{rows.filter(([t, v]) => v || t === "应税收入").map(([t, v]) => <tr key={t} className={t === "应税收入" ? "total" : ""}><th scope="row">{t}</th><td className="r">{v === null ? "还算不了" : money(v)}</td></tr>)}</tbody></table>
+      <p className="hint">估算，以 ATO 的 notice of assessment 为准。</p>
+    </section>
+  );
+}

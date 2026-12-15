@@ -1,0 +1,57 @@
+import type { OtherKind, RentalCategory, WorkItem } from "../model.ts";
+
+/** English names follow the ATO rental worksheet, in its order. */
+export const RENTAL: Record<RentalCategory, { en: string; zh: string; income?: boolean }> = {
+  rent: { en: "Rental income", zh: "租金收入", income: true },
+  otherRent: { en: "Other rental related income", zh: "其他租赁收入（租客付的水费、押金扣款、保险赔款等）", income: true },
+  advertising: { en: "Advertising for tenants", zh: "招租广告" },
+  bodyCorporate: { en: "Body corporate fees and charges", zh: "物业费（body corporate）" },
+  borrowing: { en: "Borrowing expenses", zh: "借款费用" },
+  cleaning: { en: "Cleaning", zh: "清洁" },
+  councilRates: { en: "Council rates", zh: "市政费" },
+  declineInValue: { en: "Deductions for decline in value", zh: "设备折旧（Div 40）" },
+  gardening: { en: "Gardening/lawn mowing", zh: "园艺、割草" },
+  insurance: { en: "Insurance", zh: "房屋/房东保险" },
+  interest: { en: "Interest on loans", zh: "贷款利息" },
+  landTax: { en: "Land tax/State charges", zh: "土地税" },
+  legal: { en: "Legal expenses", zh: "法律费用" },
+  pest: { en: "Pest control", zh: "除虫" },
+  agentFees: { en: "Property agent fees/commission", zh: "中介费" },
+  repairs: { en: "Repairs and maintenance", zh: "维修保养" },
+  capitalWorks: { en: "Capital works deductions", zh: "建筑折旧（Div 43）" },
+  stationery: { en: "Stationery, telephone and postage", zh: "文具、电话、邮费" },
+  water: { en: "Water charges", zh: "水费" },
+  sundry: { en: "Sundry rental expenses", zh: "其他" },
+};
+export const RENTAL_ORDER = Object.keys(RENTAL) as RentalCategory[];
+
+export const WORK: Record<WorkItem["kind"], { zh: string; field: string }> = {
+  wfh: { zh: "在家办公（固定费率）", field: "Other work-related expenses" },
+  phoneInternet: { zh: "电话、网费", field: "Other work-related expenses" },
+  stationery: { zh: "文具、墨盒、电费等", field: "Other work-related expenses" },
+  equipment: { zh: "电脑、桌椅等设备", field: "Other work-related expenses" },
+  laundry: { zh: "工服和洗衣", field: "Work-related clothing, laundry and dry-cleaning expenses" },
+  selfEducation: { zh: "和现职相关的学习费用", field: "Work-related self-education expenses" },
+  car: { zh: "工作用车（不含上下班通勤）", field: "Work-related car expenses" },
+  union: { zh: "工会费、专业会员费", field: "Other work-related expenses" },
+  other: { zh: "其他工作支出", field: "Other work-related expenses" },
+};
+
+/** effect: what the amount does to the return. */
+export const OTHER: Record<OtherKind, { zh: string; field: string; effect: "income" | "deduction" | "credit" }> = {
+  interest: { zh: "银行利息", field: "Interest", effect: "income" },
+  dividendsUnfranked: { zh: "股息（未完税部分）", field: "Dividends – Unfranked amount", effect: "income" },
+  dividendsFranked: { zh: "股息（已完税部分）", field: "Dividends – Franked amount", effect: "income" },
+  frankingCredits: { zh: "Franking credit", field: "Dividends – Franking credit", effect: "income" },
+  foreignIncome: { zh: "海外收入（税前）", field: "Other net foreign source income", effect: "income" },
+  foreignTax: { zh: "海外已缴税", field: "Foreign income tax offset", effect: "credit" },
+  capitalGain: { zh: "净资本利得（亏损抵扣和 50% 折扣之后）", field: "Net capital gain", effect: "income" },
+  ess: { zh: "员工股票（ESS）折扣", field: "Employee share schemes – Total assessable discount amount", effect: "income" },
+  otherIncome: { zh: "其他应税收入", field: "Other income", effect: "income" },
+  superDeduction: { zh: "个人税前补 super", field: "Personal superannuation contributions", effect: "deduction" },
+  donations: { zh: "捐款（DGR 机构）", field: "Gifts or donations", effect: "deduction" },
+  taxAffairs: { zh: "上一年付的报税费", field: "Cost of managing tax affairs – Other expenses", effect: "deduction" },
+  debtDeductions: { zh: "投资股票的贷款利息", field: "海外股票：Other deductions – Debt deductions；澳股：Dividend deductions", effect: "deduction" },
+  incomeProtection: { zh: "收入保障险保费", field: "Other deductions", effect: "deduction" },
+  otherDeduction: { zh: "其他抵扣", field: "Other deductions", effect: "deduction" },
+};

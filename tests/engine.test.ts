@@ -1,0 +1,274 @@
+import { describe, expect, it } from "vitest";
+import { compute, fillingSheet, newAddresses, toCsv } from "../src/engine/index.ts";
+import { borrowingDeduction, loanYears, mergeTxns } from "../src/engine/loans.ts";
+import { RULES } from "../src/engine/rules.ts";
+import { incomeTax, lito, medicareLevy, rebateAdjustment, tierOf } from "../src/engine/tax.ts";
+import { newPerson, newProperty, newWorkpaper, type Doc, type WorkItem, type Workpaper } from "../src/model.ts";
+import { readDocument } from "../src/parsers/index.ts";
+import { addressKey, auDate, cents, matchAddress, uncovered } from "../src/util.ts";
+import * as f from "./fixtures.ts";
+
+const R26 = RULES[2026];
+const R27 = RULES[2027];
+let n = 0;
+const doc = (pages: string[][], extra: Partial<Doc> = {}): Doc => {
+  const r = readDocument(pages);
+  if (!r.parsed) throw new Error(r.problem);
+  n++;
+  return { id: `d${n}`, name: `file${n}.pdf`, hash: `${n}`, pages: 1, ...r, ...extra };
+};
+function paper(docs: Doc[], edit: (w: Workpaper) => void = () => {}): Workpaper {
+  const w = newWorkpaper();
+  w.persons = [newPerson("a", "Alex Sample"), newPerson("b", "Blair Sample")];
+  w.properties = [{ ...newProperty("h", w.persons), name: "Wattle", address: "12 Wattle Street, Sampleville QLD 4000", availableFrom: "2024-01-01" }];
+  w.docs = docs;
+  edit(w);
+  return w;
+}
+const keys = (w: Workpaper, level?: string) => compute(w).issues.filter((i) => !level || i.level === level).map((i) => i.key);
+const total = (w: Workpaper, c: string) => compute(w).properties[0].lines.filter((l) => l.category === c).reduce((a, l) => a + l.amount, 0);
+
+describe("helpers", () => {
+  it("reads Australian dates and amounts, and rejects nonsense", () => {
+    expect(auDate("1/07/2025")).toBe("2025-07-01");
+    expect(auDate("09 JULY 2025")).toBe("2025-07-09");
+    expect(() => auDate("31/02/2025")).toThrow();
+    expect(cents("$1,234.5")).toBe(123450);
+    expect(cents("0.70 CR")).toBe(-70);
+    expect(() => cents("12.345")).toThrow();
+  });
+  it("matches an address however the unit is written, and never the wrong unit", () => {
+    expect(addressKey("U75 / 9 Banksia Place")).toEqual(addressKey("75/9 BANKSIA PL 4000"));
+    const list = [{ address: "75/9 Banksia Pl" }, { address: "76/9 Banksia Pl" }];
+    expect(matchAddress("EXAMPLE GARDENS 76 9 BANKSIA PLACE", list)).toBe(list[1]);
+    expect(matchAddress("77/9 Banksia Pl", list)).toBeUndefined();
+    expect(matchAddress("77/9 Banksia Pl", [list[0]])).toBeUndefined();
+  });
+  it("finds uncovered days", () => {
+    const y = { from: "2025-07-01", to: "2026-06-30" };
+    expect(uncovered(y, [{ from: "2025-10-01", to: "2026-07-10" }, { from: "2025-01-01", to: "2025-08-31" }])).toEqual([{ from: "2025-09-01", to: "2025-09-30" }]);
+    expect(uncovered(y, [])).toEqual([y]);
+  });
+});
+
+describe("tax", () => {
+  it("matches the base amounts the ATO prints for each bracket", () => {
+    expect([45_000, 135_000, 190_000].map((x) => incomeTax(x * 100, R26) / 100)).toEqual([4_288, 31_288, 51_638]);
+    expect([45_000, 135_000, 190_000].map((x) => incomeTax(x * 100, R27) / 100)).toEqual([4_020, 31_020, 51_370]);
+    expect(incomeTax(18_200_00, R26)).toBe(0);
+  });
+  it("applies the Medicare levy phase-in (ATO example: $29,000 pays $98.90)", () => {
+    expect(medicareLevy(29_000_00, R26)).toBe(98_90);
+    expect(medicareLevy(28_011_00, R26)).toBe(0);
+    expect(medicareLevy(100_000_00, R26)).toBe(2_000_00);
+  });
+  it("tapers the low income offset", () => {
+    expect([37_500, 45_000, 66_667].map((x) => lito(x * 100) / 100)).toEqual([700, 325, 0]);
+  });
+  it("lifts the family tiers by $1,500 per child after the first", () => {
+    expect(tierOf(202_000_00, true, 0, R26)).toBe(0);
+    expect(tierOf(204_000_00, true, 1, R26)).toBe(1);
+    expect(tierOf(204_000_00, true, 3, R26)).toBe(0);
+    expect(tierOf(158_000_01, false, 0, R26)).toBe(3);
+  });
+  it("uses the rate in force when the premium was paid", () => {
+    const h = doc(f.health).parsed as any;
+    // 1,000 x 24.288% + 400 x 24.118% - 280
+    expect(rebateAdjustment(h, "under65", 0, R26)).toBe(59_35);
+    expect(rebateAdjustment(h, "under65", 3, R26)).toBe(-280_00);
+    expect(rebateAdjustment(h, "under65", 0, R27)).toBeNull();
+  });
+});
+
+describe("loans", () => {
+  const feb = () => doc(f.boc());
+  const half = () => doc(f.boc({ from: "20260101", to: "20260630", rows: [
+    "260118 260118 0066 0.00 -900.00 0.00 -250,000.00", "260218 260218 0066 0.00 -1,000.00 -0.05 -250,000.00", "260219 260219 0018 500.00 1,000.00 0.05 -249,500.00",
+  ] }));
+  it("does not count a transaction twice when statements overlap", () => {
+    const [a, b] = [feb(), half()];
+    expect(mergeTxns([a.parsed, b.parsed] as any)).toHaveLength(4);
+    expect(loanYears(paper([a, b]), R26)[0].interest).toBe(1_900_05);
+  });
+  it("keeps two equal payments that one statement shows on one day", () => {
+    const x = doc(f.boc({ rows: ["260219 260219 0018 500.00 0.00 0.00 -249,500.00", "260219 260219 0018 500.00 0.00 0.00 -249,000.00"] }));
+    expect(mergeTxns([x.parsed, x.parsed] as any)).toHaveLength(2);
+  });
+  it("reports the months without a statement", () => {
+    expect(loanYears(paper([half()]), R26)[0].missing).toEqual([{ from: "2025-07-01", to: "2025-12-31" }]);
+  });
+  it("uses the bank's year total once the loan is closed, and stops looking for statements", () => {
+    const l = loanYears(paper([doc(f.anz)]), R26)[0];
+    expect(l).toMatchObject({ interest: 6_000_00, interestSource: "stated", closed: "2026-02-05", payout: 201_700_00, missing: [{ from: "2025-07-01", to: "2025-12-08" }] });
+  });
+  it("spreads borrowing costs over five years by days, and finishes them when the loan is repaid", () => {
+    const b = { total: 1_826_00, start: "2024-07-01", termYears: 30, claimed: 0 };
+    expect(borrowingDeduction(b, undefined, { from: "2024-07-01", to: "2025-06-30" }).amount).toBe(365_00);
+    expect(borrowingDeduction({ ...b, claimed: 365_00 }, undefined, R26.period).amount).toBe(365_00);
+    expect(borrowingDeduction({ ...b, claimed: 365_00 }, "2025-12-01", R26.period).amount).toBe(1_461_00);
+    expect(borrowingDeduction({ ...b, claimed: 365_00 }, "2025-06-01", R26.period).amount).toBe(0);
+    expect(borrowingDeduction({ ...b, total: 90_00 }, undefined, R26.period).amount).toBe(0);
+    expect(borrowingDeduction({ ...b, total: 90_00, start: "2025-08-01" }, undefined, R26.period).amount).toBe(90_00);
+  });
+  it("counts nothing until the purpose is known, and flags refinancing for more than the old loan", () => {
+    const old = doc(f.stGeorge);
+    const next = doc(f.boc({ from: "20251120", to: "20260630", rows: ["251121 251121 0017 -350,000.00 0.00 0.00 -350,000.00", "251221 251221 0066 0.00 -1,500.00 0.00 -350,000.00"] }));
+    const w = paper([old, next]);
+    expect(total(w, "interest")).toBe(0);
+    expect(keys(w, "fix")).toContain("loan:St.George 111222300");
+    w.loans = { "St.George 111222300": { purpose: "property", propertyId: "h", deductiblePct: 100 }, "Bank of China 100000000000001": { purpose: "property", propertyId: "h", deductiblePct: 80 } };
+    expect(total(w, "interest")).toBe(2_000_00 + 1_200_00);
+    expect(total(w, "sundry")).toBe(350_00);
+    expect(keys(w, "check")).toContain("h:topup:Bank of China 100000000000001");
+    expect(keys(w)).not.toContain("h:loanchain");
+  });
+  it("flags the time between two loans when nothing covers it", () => {
+    const w = paper([doc(f.stGeorge)], (x) => { x.loans = { "St.George 111222300": { purpose: "property", propertyId: "h", deductiblePct: 100 } }; });
+    const i = compute(w).issues.find((x) => x.key === "h:loanchain");
+    expect(i).toMatchObject({ level: "fix" });
+    expect(i!.detail).toContain("21/11/2025 – 30/6/2026");
+  });
+});
+
+describe("property", () => {
+  it("claims net minus carried-over balance, and shows what paying late cost", () => {
+    const w = paper([doc(f.rates()), doc(f.rates({ period: "1 Oct 2025 - 31 Dec 2025", issued: "1 Oct 2025", opening: "520.00", net: "1,020.00" }))]);
+    const lines = compute(w).properties[0].lines;
+    expect(lines.map((l) => [l.amount, l.status])).toEqual([[500_00, "verified"], [500_00, "verified"], [20_00, "review"]]);
+    expect(keys(w, "fix")).toContain("h:gap:councilRates");
+  });
+  it("counts one bill once even when it comes as two files", () => {
+    const w = paper([doc(f.rates()), doc(f.rates())]);
+    expect(total(w, "councilRates")).toBe(500_00);
+    expect(keys(w, "info").some((k) => k.startsWith("h:dup:"))).toBe(true);
+  });
+  it("does not count a bill the agent already paid", () => {
+    const w = paper([doc(f.agentSummary), doc(f.water)]);
+    expect(total(w, "water")).toBe(800_00);
+    expect(keys(w, "check")).toContain("h:double:water");
+  });
+  it("refuses an agent statement for another period", () => {
+    const pages = [f.agentSummary[0].map((l) => l.replace("1/07/2025 to 30/06/2026", "1/01/2025 to 31/12/2025"))];
+    const w = paper([doc(pages)]);
+    expect(total(w, "rent")).toBe(0);
+    expect(keys(w, "fix").some((k) => k.startsWith("h:agentperiod"))).toBe(true);
+  });
+  it("leaves a new asset out until it is classified, then applies the choice", () => {
+    const d = doc(f.agentLedger);
+    const w = paper([d], (x) => { x.properties[0].address = "7/9 Banksia Pl"; });
+    const asset = compute(w).properties[0].assets[0];
+    expect(asset).toMatchObject({ amount: 440_00, canImmediate: true, canPool: true });
+    expect(total(w, "repairs")).toBe(110_00);
+    const with_ = (c: any) => { w.properties[0].assetChoices = { [asset.key]: c }; return w; };
+    expect(total(with_("pool"), "declineInValue")).toBe(82_50);
+    expect(total(with_("immediate"), "declineInValue")).toBe(440_00);
+    expect(total(with_("repair"), "repairs")).toBe(550_00);
+    w.properties[0].shares = { a: 100, b: 0 };
+    expect(total(with_("immediate"), "declineInValue")).toBe(0);
+  });
+  it("takes last year's premium from a renewal notice sent in the last quarter", () => {
+    expect(total(paper([doc(f.insurance())]), "insurance")).toBe(1_100_00);
+    expect(total(paper([doc(f.insurance("5 August 2025"))]), "insurance")).toBe(1_200_00);
+  });
+  it("uses the chosen depreciation method and leaves old levy arrears out", () => {
+    const w = paper([doc(f.depreciation), doc(f.levy)], (x) => { Object.assign(x.properties[0], { address: "7/12 Wattle St", strata: true }); });
+    expect(total(w, "declineInValue")).toBe(1_000_00);
+    expect(total(w, "capitalWorks")).toBe(3_000_00);
+    expect(total(w, "bodyCorporate")).toBe(700_00);
+    expect(keys(w, "check").some((k) => k.startsWith("h:levyarrears"))).toBe(true);
+  });
+  it("splits the result by ownership and warns above 100%", () => {
+    const w = paper([doc(f.agentSummary)], (x) => { x.properties[0].shares = { a: 30, b: 70 }; });
+    const p = compute(w).properties[0];
+    expect(p.net).toBe(30_200_00 - 2_560_00);
+    expect(p.share).toEqual({ a: Math.round(p.net * 0.3), b: Math.round(p.net * 0.7) });
+    w.properties[0].shares = { a: 60, b: 70 };
+    expect(keys(w, "fix")).toContain("h:shares");
+  });
+  it("offers addresses it has not seen, once each", () => {
+    const w = paper([doc(f.agentSummary), doc(f.water), doc(f.agentLedger)], (x) => { x.properties = []; });
+    expect(newAddresses(w)).toEqual([{ address: "12 Wattle Street, Sampleville, QLD 4000", agent: true }, { address: "U7 / 9 Banksia Pl, Sampleville, QLD 4000", agent: true }]);
+  });
+});
+
+describe("person", () => {
+  const work = (w: Partial<WorkItem>): WorkItem => ({ id: "w", kind: "other", note: "", amount: 0, workPct: 100, ...w });
+  const alone = (edit: (w: Workpaper) => void, docs = [doc(f.incomeStatement)]) => paper(docs, (w) => { w.persons = [newPerson("a", "SAMPLE Alex")]; w.properties = []; edit(w); });
+  const me = (w: Workpaper) => compute(w).persons[0];
+
+  it("works out a plain salary return", () => {
+    const p = me(alone(() => {}));
+    expect(p).toMatchObject({ taxable: 100_000_00, tax: 20_788_00, medicare: 2_000_00, withheld: 22_000_00, outcome: -788_00 });
+  });
+  it("does not double up phone and internet with the fixed rate", () => {
+    const w = alone((x) => { x.persons[0].work = [work({ kind: "wfh", hours: 1_000 }), work({ id: "p", kind: "phoneInternet", amount: 500_00 })]; });
+    expect(me(w).taxable).toBe(100_000_00 - 700_00);
+    expect(keys(w, "check")).toContain("a:wfhdouble:p");
+  });
+  it("depreciates equipment over $300 by days and stops at the end of its life", () => {
+    const laptop = (date?: string, lifeYears?: number) => me(alone((x) => { x.persons[0].work = [work({ kind: "equipment", amount: 2_000_00, date, lifeYears, workPct: 50 })]; })).lines.filter((l) => l.section === "deduction")[0]?.amount ?? 0;
+    expect(laptop()).toBe(0);
+    expect(laptop("2025-07-01", 2)).toBe(500_00);
+    expect(laptop("2026-06-30", 2)).toBe(Math.round(2_000_00 / 730 / 2));
+    expect(laptop("2023-07-01", 2)).toBe(0);
+  });
+  it("gives the 2026-27 standard deduction, reduced by work claims but not by union fees", () => {
+    const w = (items: WorkItem[]) => alone((x) => {
+      x.fy = 2027; x.docs = [];
+      x.persons[0].manualSalary = { gross: 100_000_00, withheld: 0, rfb: 0, resc: 0 };
+      x.persons[0].work = items;
+    });
+    expect(me(w([])).taxable).toBe(99_000_00);
+    expect(me(w([work({ amount: 400_00 })])).taxable).toBe(99_000_00);
+    expect(me(w([work({ amount: 1_500_00 })])).taxable).toBe(98_500_00);
+    expect(me(w([work({ kind: "union", amount: 500_00 })])).taxable).toBe(98_500_00);
+  });
+  it("adds back rental losses, super and fringe benefits for the surcharge", () => {
+    const w = alone((x) => {
+      x.persons[0].hospitalAllYear = false;
+      x.persons[0].other = [{ id: "s", kind: "superDeduction", note: "", amount: 5_000_00, status: "estimate" }];
+      x.properties = [{ ...newProperty("h", x.persons), address: "1 Test St", manual: [{ id: "m", category: "interest", amount: 10_000_00, status: "estimate", note: "" }] }];
+    });
+    expect(me(w)).toMatchObject({ taxable: 85_000_00, surchargeIncome: 102_000_00, tier: 1, mls: Math.round(87_000_00 * 0.01) });
+  });
+  it("leaves a statement out until its owner is known", () => {
+    const w = alone((x) => { x.persons[0].name = "Casey"; });
+    expect(me(w).taxable).toBe(0);
+    expect(keys(w, "fix").some((k) => k.startsWith("doc:"))).toBe(true);
+    w.docs[0].personId = "a";
+    expect(me(w).taxable).toBe(100_000_00);
+  });
+  it("never hides unsupported ABN income, and caps foreign tax at $1,000", () => {
+    const w = alone((x) => { x.persons[0].hasAbnIncome = true; x.persons[0].other = [{ id: "f", kind: "foreignTax", note: "", amount: 3_000_00, status: "estimate" }]; });
+    expect(keys(w, "fix")).toEqual(expect.arrayContaining(["a:abn", "a:fito"]));
+    expect(me(w).credits).toBe(1_000_00);
+  });
+  it("groups unknown files, and asks again when another one arrives", () => {
+    const menu = (id: string): Doc => ({ id, name: `${id}.pdf`, hash: id, pages: 1, ...readDocument([["A restaurant menu with many dishes and no tax in it"]]) });
+    const w = alone((x) => { x.docs.push(menu("m1"), menu("m2")); x.settled = { "unread:2": "无关" }; });
+    expect(compute(w).issues.filter((i) => i.key.startsWith("unread"))).toHaveLength(1);
+    expect(compute(w).issues.find((i) => i.key === "unread:2")!.settled).toBe("无关");
+    w.docs.push(menu("m3"));
+    expect(compute(w).issues.find((i) => i.key === "unread:3")!.settled).toBeUndefined();
+  });
+  it("moves a settled issue to the end and keeps the note", () => {
+    const w = alone((x) => { x.persons[0].hasAbnIncome = true; x.settled = { "a:abn": "没有了" }; });
+    expect(compute(w).issues.at(-1)).toMatchObject({ key: "a:abn", settled: "没有了" });
+  });
+});
+
+describe("filling sheet", () => {
+  it("shows the whole property's figures next to the ownership share", () => {
+    const rows = fillingSheet(compute(paper([doc(f.agentSummary)])));
+    const rent = rows.find((r) => r.section.startsWith("Alex") && r.field === "Rental income");
+    expect(rent).toMatchObject({ value: "30000.00", status: "verified" });
+    expect(rows.find((r) => r.field === "Your ownership percentage")!.value).toBe("50%");
+  });
+  it("defuses formulas that arrive through file names, and leaves numbers alone", () => {
+    const csv = toCsv([{ section: "x", field: "=cmd()", label: '"q"', value: "-5.00", source: "@evil.pdf" }]);
+    expect(csv).toContain(`"'=cmd()"`);
+    expect(csv).toContain(`"'@evil.pdf"`);
+    expect(csv).toContain(`"-5.00"`);
+    expect(csv).toContain(`"""q"""`);
+  });
+});
