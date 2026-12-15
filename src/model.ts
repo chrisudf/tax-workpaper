@@ -82,6 +82,35 @@ export type OtherKind =
   | "otherIncome" | "otherDeduction";
 export interface OtherItem { id: string; kind: OtherKind; note: string; amount: Cents; status: Status }
 
+export interface AbnIncome {
+  id: string; client: string;
+  /** Before any tax was withheld, as invoiced. */
+  amount: Cents; gst: boolean;
+  /** More than half of the contract pays for the person's own skill and labour. undefined = not answered. */
+  psi?: boolean;
+  via: "invoice" | "labourHire" | "voluntary" | "noAbn"; withheld: Cents;
+}
+export type AbnExpenseKind =
+  | "materials" | "contractor" | "wages" | "superStaff" | "associatePrincipal" | "associateSupport" | "rentPremises"
+  | "homeOccupancy" | "homeHours" | "homeRunning" | "carKm" | "carLogbook" | "asset" | "assetCar" | "repairs" | "interest"
+  | "insurance" | "accounting" | "other";
+export interface AbnExpense {
+  id: string; kind: AbnExpenseKind; note: string; amount: Cents; gst: boolean; businessPct: number;
+  hours?: number; km?: number;
+  /** Assets: the day it was first used. */
+  date?: ISODate;
+  /** Only asked when PSI under the rules and other business income are both present. */
+  part?: "psi" | "business";
+}
+/** One sole-trader activity. Yes/no questions stay undefined until answered. */
+export interface Abn {
+  activity: string; gstRegistered?: boolean;
+  income: AbnIncome[]; expenses: AbnExpense[];
+  results?: boolean; determination?: boolean; unrelated?: boolean; employment?: boolean; premises?: boolean;
+  poolOpening: Cents; priorLoss: Cents; instalments: Cents;
+  lossTest?: "profit" | "property" | "assets" | "none";
+}
+
 export interface Person {
   id: string; name: string;
   /** Used when there is no readable income statement. */
@@ -90,6 +119,7 @@ export interface Person {
   /** undefined = not answered */
   hospitalAllYear?: boolean;
   hasAbnIncome?: boolean; hasHelp?: boolean; fullyRemote?: boolean;
+  abn?: Abn;
   work: WorkItem[]; other: OtherItem[];
 }
 export interface ManualLine { id: string; category: RentalCategory; amount: Cents; status: Status; note: string }
@@ -122,6 +152,7 @@ export interface Workpaper {
 }
 
 export const newPerson = (id: string, name: string): Person => ({ id, name, ageBand: "under65", work: [], other: [] });
+export const newAbn = (): Abn => ({ activity: "", income: [], expenses: [], poolOpening: 0, priorLoss: 0, instalments: 0 });
 /** What to call someone who has not typed a name yet. */
 export const nameOf = (p: Person) => p.name || (p.id === "p2" ? "配偶" : "本人");
 export const newProperty = (id: string, persons: Person[]): Property => ({

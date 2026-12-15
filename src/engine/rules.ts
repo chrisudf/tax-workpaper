@@ -10,6 +10,12 @@ export interface YearRules {
   phi: Record<"under65" | "65to69" | "70plus", { before: number[]; after: number[] | null }>;
   /** Cents per hour. null = the ATO has not published it. */
   wfhRate: number | null;
+  /** Cents per km for a car, up to 5,000 km. */
+  centsPerKm: number;
+  /** Cents. Business assets that cost less are written off at once; also the low-pool limit. */
+  assetLimit: number;
+  /** Cents. Most of a passenger car's cost that can be depreciated. */
+  carLimit: number;
   /** Cents. 0 = does not exist in that year. */
   standardDeduction: number;
   /** Figures that stand in for something the ATO has not published yet. */
@@ -27,6 +33,14 @@ export const SOURCES = {
   wfh: `${ATO}/income-deductions-offsets-and-records/deductions-you-can-claim/work-related-deductions/working-from-home-expenses/fixed-rate-method`,
   standard: `${ATO}/income-deductions-offsets-and-records/deductions-you-can-claim/work-related-deductions/standard-deduction-for-work-related-expenses`,
   rental: "https://www.ato.gov.au/forms-and-instructions/rental-properties-2026/rental-expenses",
+  psi: "https://www.ato.gov.au/businesses-and-organisations/income-deductions-and-concessions/personal-services-income/working-out-if-the-psi-rules-apply/work-out-if-the-psi-rules-apply-to-you",
+  results: "https://www.ato.gov.au/businesses-and-organisations/income-deductions-and-concessions/personal-services-income/working-out-if-the-psi-rules-apply/results-test",
+  psiTests: "https://www.ato.gov.au/businesses-and-organisations/income-deductions-and-concessions/personal-services-income/working-out-if-the-psi-rules-apply/self-assessing-as-a-psb",
+  psiDeductions: "https://www.ato.gov.au/businesses-and-organisations/income-deductions-and-concessions/personal-services-income/what-to-do-when-the-psi-rules-apply/claiming-deductions-when-receiving-psi",
+  gst: "https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/registering-for-gst",
+  losses: "https://www.ato.gov.au/businesses-and-organisations/income-deductions-and-concessions/losses/non-commercial-losses/offset-or-defer-the-loss-individuals-or-sole-traders",
+  smallBusiness: "https://www.ato.gov.au/businesses-and-organisations/income-deductions-and-concessions/income-and-deductions-for-business/concessions-offsets-and-rebates/small-business-income-tax-offset",
+  assets: "https://www.ato.gov.au/businesses-and-organisations/income-deductions-and-concessions/depreciation-and-capital-expenses-and-allowances/simpler-depreciation-for-small-business/instant-asset-write-off",
   myTaxRent: `${ATO}/your-tax-return/instructions-to-complete-your-tax-return/mytax-instructions/2026/income/australian-income-or-losses-from-investments-or-property/rent`,
 } as const;
 
@@ -41,7 +55,7 @@ export const RULES: Record<number, YearRules> = {
       "65to69": { before: [28.337, 20.24, 12.143, 0], after: [28.139, 20.098, 12.058, 0] },
       "70plus": { before: [32.385, 24.288, 16.192, 0], after: [32.158, 24.118, 16.079, 0] },
     },
-    wfhRate: 70, standardDeduction: 0, provisional: [],
+    wfhRate: 70, centsPerKm: 88, assetLimit: 20_000_00, carLimit: 69_674_00, standardDeduction: 0, provisional: [],
   },
   2027: {
     fy: 2027, label: "2026–27", period: { from: "2026-07-01", to: "2027-06-30" },
@@ -53,7 +67,7 @@ export const RULES: Record<number, YearRules> = {
       "65to69": { before: [28.139, 20.098, 12.058, 0], after: null },
       "70plus": { before: [32.158, 24.118, 16.079, 0], after: null },
     },
-    wfhRate: null, standardDeduction: 1_000_00,
+    wfhRate: null, centsPerKm: 91, assetLimit: 20_000_00, carLimit: 69_883_00, standardDeduction: 1_000_00,
     provisional: [
       "Medicare levy 低收入门槛暂用 2025–26 的数字",
       "WFH 固定费率 ATO 还没公布",

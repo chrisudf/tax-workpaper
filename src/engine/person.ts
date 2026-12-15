@@ -1,5 +1,6 @@
-import { nameOf, type Cents, type Doc, type Person, type Status, type Workpaper } from "../model.ts";
+import { nameOf, newAbn, type Cents, type Doc, type Person, type Status, type Workpaper } from "../model.ts";
 import { daysBetween, maxDate, money, showDate, sum } from "../util.ts";
+import { computeAbn, smallBusinessOffset, type AbnResult } from "./abn.ts";
 import { OTHER, WORK } from "./categories.ts";
 import { docsOf, type Issue, type PropertyResult } from "./property.ts";
 import { fyOf, type YearRules } from "./rules.ts";
@@ -12,6 +13,9 @@ export interface PersonResult {
   surchargeIncome: Cents;
   taxable: Cents; tax: Cents; lito: Cents; medicare: Cents; mls: Cents; rebate: Cents | null; tier: number;
   credits: Cents; withheld: Cents; marginal: number;
+  abn?: AbnResult; smallBusiness: Cents; instalments: Cents;
+  /** Income tax and Medicare levy that the ABN income adds on top of everything else. */
+  abnTax: Cents;
   /** Positive = refund, negative = to pay. */
   outcome: Cents;
 }
@@ -61,9 +65,8 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
       put("income", "Salary, wages, allowances, tips, bonuses etc", "工资（手填）", m.gross, "estimate", "手动填写");
       [gross, withheld, rfb, resc] = [m.gross, m.withheld, m.rfb, m.resc];
     }
-  } else if (!statements.length) issue("check", "nosalary", "没有工资收入", "有上班的话，请从 myGov → ATO → Employment → Income statements 保存 PDF 上传，或者手动填写。");
-  if (p.hasAbnIncome)
-    issue("fix", "abn", "有 ABN / contractor 收入，V0 还不能算", "需要先判断是不是 PSI（个人劳务收入），再填经营收支表。现在的结果不包含这部分，不能直接拿去申报。");
+  } else if (!statements.length && !p.hasAbnIncome) issue("check", "nosalary", "没有工资收入", "有上班的话，请从 myGov → ATO → Employment → Income statements 保存 PDF 上传，或者手动填写。");
+  else if (!statements.length) issue("info", "nosalary", "只有 ABN 收入，没有工资？", "今年也给别人打过工的话，请上传 Income statement，或者手动填写工资。没有就不用管。");
   if (p.ageBand !== "under65") issue("check", "sapto", "没有计算老年人抵免（SAPTO）", "65 岁以上、领或符合条件领 Age Pension 的人，可能有 SAPTO 和更高的 Medicare levy 门槛，实际要交的税会比这里少。");
   if (p.hasHelp) issue("check", "help", "没有计算 HELP/HECS 还款", "myTax 会按还款收入自动算。租房亏损和 reportable fringe benefits 会加回去，实际结果会比这里差。");
 
@@ -104,7 +107,7 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
   }
   if (wfhHours > 0) issue("info", "wfhrecord", "在家办公要有实际工时记录", `报了 ${wfhHours} 小时。ATO 要整年的实际工时记录（排班表、工时表、日历都行），还要每种费用各留一张账单，不能用估算。`);
   const workTotal = sum(lines.filter((l) => l.section === "deduction").map((l) => l.amount));
-  if (workTotal > 300_00) issue("info", "receipts", "工作支出超过 $300，要留书面凭证", `合计 ${money(workTotal)}。没有收据的部分不要报。`);
+  if (r.standardDeduction ? reducing > r.standardDeduction || p.work.some((w) => w.kind === "union" && w.amount > 0) : workTotal > 300_00) issue("info", "receipts", r.standardDeduction ? "逐项报的工作支出，每一笔都要有凭证" : "工作支出超过 $300，要留书面凭证", `合计 ${money(workTotal)}。没有收据的部分不要报。${r.standardDeduction ? "2026 年 7 月 1 日起，$300 以内免收据的例外已经取消。" : ""}`);
   if (r.standardDeduction && gross) {
     const extra = Math.max(0, Math.min(r.standardDeduction, gross) - reducing);
     put("deduction", "Standard deduction", "工作支出标准扣除（自动给）", extra, "verified", `${money(Math.min(r.standardDeduction, gross))} 减去已报的工作支出 ${money(reducing)}`);
@@ -119,12 +122,19 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
 
   const rentNet = sum(rentals.map((x) => x.share[p.id] ?? 0));
   const of = (section: PersonLine["section"]) => sum(lines.filter((l) => l.section === section).map((l) => l.amount));
-  const taxable = Math.max(0, Math.floor((of("income") + rentNet - of("deduction")) / 100) * 100);
-  if (of("income") + rentNet - of("deduction") < 0) issue("fix", "loss", "应税收入是负数", "亏损结转到以后年度，V0 没有处理。");
   // Net losses on shares and on rentals are both added back, each on its own.
   const shareLoss = Math.max(0, other("debtDeductions") - other("dividendsUnfranked") - other("dividendsFranked") - other("frankingCredits") - other("foreignIncome"));
-  const surchargeIncome = taxable + rfb + Math.max(0, -rentNet) + shareLoss + other("superDeduction") + resc;
-  return { person: p, who, lines, mine, gross, withheld, rfb, rentNet, taxable, surchargeIncome, franking: other("frankingCredits"), fito: Math.min(other("foreignTax"), 1_000_00), issue };
+  const addBacks = rfb + Math.max(0, -rentNet) + shareLoss + other("superDeduction") + resc;
+  const rest = of("income") + rentNet - of("deduction");
+  const abn = p.hasAbnIncome ? computeAbn(p.abn ?? newAbn(), r, {
+    issue, employeeHours: wfhHours, employeeRunning: sum(p.work.filter((w) => w.kind === "phoneInternet" || w.kind === "stationery").map((w) => w.amount)), employeeCar: p.work.some((w) => w.kind === "car" && w.amount > 0), otherIncome: Math.max(0, rest) + addBacks,
+  }) : undefined;
+  const total = rest + (abn?.counted ?? 0);
+  const whole = (c: Cents) => Math.max(0, Math.floor(c / 100) * 100);
+  const taxable = whole(total);
+  if (total < 0) issue("fix", "loss", "应税收入是负数", "亏损结转到以后年度，这个工具没有处理。");
+  const surchargeIncome = taxable + addBacks;
+  return { person: p, who, lines, mine, gross, withheld: withheld + (abn?.withheld ?? 0), abn, withoutAbn: whole(rest), rfb, rentNet, taxable, surchargeIncome, franking: other("frankingCredits"), fito: Math.min(other("foreignTax"), 1_000_00), issue };
 }
 
 export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: YearRules): { results: PersonResult[]; issues: Issue[] } {
@@ -144,8 +154,12 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
     const p = b.person;
     const tax = incomeTax(b.taxable, r);
     const offset = Math.min(lito(b.taxable), tax);
-    const fito = Math.min(b.fito, tax - offset);
+    const smallBusiness = Math.min(smallBusinessOffset(b.abn?.smallBusinessIncome ?? 0, b.taxable, tax), tax - offset);
+    const fito = Math.min(b.fito, tax - offset - smallBusiness);
     const medicare = medicareLevy(b.taxable, r);
+    const plain = incomeTax(b.withoutAbn, r);
+    const abnTax = b.abn ? tax - offset - smallBusiness + medicare - (plain - Math.min(lito(b.withoutAbn), plain) + medicareLevy(b.withoutAbn, r)) : 0;
+    const instalments = b.abn?.instalments ?? 0;
 
     const { health } = cover[i];
     let rebate: Cents | null = 0;
@@ -159,10 +173,12 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
     const mls = Math.round(((b.taxable + b.rfb) * MLS_RATE[tier] * uninsured) / 365);
     if (mls) b.issue("check", "mls", `要交 Medicare levy surcharge ${money(mls)}`, `家里有人 ${uninsured} 天没有合格的医院险，第 ${tier} 档税率 ${MLS_RATE[tier] * 100}%。家庭里每个人都要有医院险才能免。`);
 
-    const outcome = b.withheld + b.franking + (rebate ?? 0) - (tax - offset - fito + medicare + mls);
+    const outcome = b.withheld + instalments + b.franking + (rebate ?? 0) - (tax - offset - smallBusiness - fito + medicare + mls);
+    if (b.abn && !instalments && b.abn.turnover >= 4_000_00 && outcome <= -1_000_00)
+      b.issue("info", "abn:instalments", "明年 ATO 可能要求按季度预缴税", "经营和投资收入到 $4,000、要补的税到 $1,000，ATO 会自动把你加进 PAYG instalments。现在就把每笔收款里的税单独存起来。");
     return {
       person: p, lines: b.lines, rentNet: b.rentNet, surchargeIncome: b.surchargeIncome, taxable: b.taxable, tax, lito: offset,
-      medicare, mls, rebate, tier, credits: fito + b.franking, withheld: b.withheld, marginal: marginalRate(b.taxable, r), outcome,
+      medicare, mls, rebate, tier, abn: b.abn, smallBusiness, instalments, abnTax, credits: fito + b.franking, withheld: b.withheld, marginal: marginalRate(b.taxable, r), outcome,
     };
   });
 

@@ -9,7 +9,7 @@ function stepOf(i: Found): number {
   if (i.key === "unread") return 3;
   if (i.key.startsWith("doc:")) return i.level === "fix" ? 2 : 1;
   if (i.propertyId || i.key.startsWith("loan:")) return /:(gap|norent|agent)/.test(i.key) ? 1 : 2;
-  if (/:(abn|help|health)$/.test(i.key)) return 0;
+  if (/:(help|health)$/.test(i.key)) return 0;
   return /:(nosalary|salaryboth|ready)/.test(i.key) ? 2 : 3;
 }
 
