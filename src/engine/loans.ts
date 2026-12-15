@@ -73,6 +73,13 @@ export function loanYears(wp: Workpaper, r: YearRules): LoanYear[] {
   return out.sort((a, b) => a.active.from.localeCompare(b.active.from));
 }
 
+/** Money drawn beyond what it took to pay out the loan this one replaced. Small differences are settlement rounding. */
+export function topUpOf(l: LoanYear, sameProperty: LoanYear[]): { old: LoanYear; extra: Cents; keepPct: number } | undefined {
+  const old = sameProperty.filter((o) => o !== l && o.closed && l.opened && daysBetween(o.closed, l.opened) > -10 && daysBetween(o.closed, l.opened) <= 60).at(-1);
+  const extra = old ? l.drawn - old.payout : 0;
+  return old && extra > Math.max(1_000_00, l.drawn * 0.005) ? { old, extra, keepPct: Math.round((old.payout / l.drawn) * 1000) / 10 } : undefined;
+}
+
 /** Borrowing costs (s 25-25): over $100 is spread over 5 years or the loan term, and the rest is due when the loan is repaid. */
 export function borrowingDeduction(b: NonNullable<LoanSetup["borrowing"]>, closed: ISODate | undefined, year: Period): { amount: Cents; why: string } {
   if (!b.start) return { amount: 0, why: "没填放款日期" };

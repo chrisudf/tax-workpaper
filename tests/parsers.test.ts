@@ -10,9 +10,19 @@ const read = (pages: string[][]) => {
 
 describe("readDocument", () => {
   it("masks the tax file number, whatever the spacing", () => {
-    expect(maskTfn("TFN 123 456 789")).toBe("TFN *** *** ***");
-    expect(maskTfn("Tax file number: 123456789")).not.toMatch(/\d/);
+    expect(maskTfn(["TFN 123 456 789"])).toEqual(["TFN *** *** ***"]);
+    expect(maskTfn(["Tax file number: 123456789"])[0]).not.toMatch(/\d/);
     expect(JSON.stringify(read(f.incomeStatement()))).not.toContain("456");
+  });
+  it("masks a tax file number printed below its label, or without one", () => {
+    expect(maskTfn(["Your TFN", "Alex Sample", "123 456 789"])[2]).toBe("*** *** ***");
+    // 123 456 782 passes the check digit; 123 456 789 does not.
+    expect(maskTfn(["Alex Sample 123 456 782", "Reference 123 456 789"])).toEqual(["Alex Sample *** *** ***", "Reference 123 456 789"]);
+  });
+  it("leaves account numbers, ABNs, phones, bills and amounts alone", () => {
+    const keep = ["BSB/Acct ID No. 114-911 111222300", "ABN 12 123 456 782", "Phone 0412 345 678", "12 WATTLE ST 5800 1000 0000 001", "Total 1,234,567.89 100.00 200.00", "Account No./账号:100000000000001"];
+    expect(maskTfn(keep)).toEqual(keep);
+    expect(maskTfn(["TFN 123 456 789", "Total gross amount $100,000.00", "Period 01/07/2025 - 30/06/2026"]).slice(1)).toEqual(["Total gross amount $100,000.00", "Period 01/07/2025 - 30/06/2026"]);
   });
   it("reads an income statement", () => {
     expect(read(f.incomeStatement())).toMatchObject({ payer: "EXAMPLE PTY LTD", name: "Alex Sample", ready: true, gross: 100_000_00, withheld: 22_000_00, rfb: 2_000_00, resc: 0 });

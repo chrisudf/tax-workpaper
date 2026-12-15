@@ -3,9 +3,20 @@ import { parseAgentLedger, parseAgentSummary } from "./agent.ts";
 import { parseAnz, parseBoc, parseStGeorge } from "./loans.ts";
 import { parseDepreciation, parseHealth, parseIncomeStatement, parseInsurance, parseLevy, parseRates, parseWater } from "./notices.ts";
 
-/** Tax file numbers are removed before anything else sees the text. */
-export const maskTfn = (line: string) =>
-  line.replace(/\b(TFN|Tax file number)\b(\D{0,12})\d{3}\s?\d{3}\s?\d{2,3}\b/gi, "$1$2*** *** ***");
+const NINE = /(?<![\d.,/-])(?<!\d )\d{3} ?\d{3} ?\d{2,3}(?![\d.,/-]*\d)/g;
+const isTfn = (s: string) => {
+  const d = s.replace(/ /g, "");
+  return d.length === 9 && [1, 4, 3, 7, 5, 8, 6, 9, 10].reduce((sum, w, i) => sum + w * +d[i], 0) % 11 === 0;
+};
+/** Tax file numbers are removed before anything else sees the text. A label covers its own line and the two after it, because
+ *  forms print the number in the next cell. Elsewhere, "123 456 789" is masked when it passes the TFN check digit. */
+export function maskTfn(lines: string[]): string[] {
+  let near = 0;
+  return lines.map((line) => {
+    near = /\bTFN\b|tax file number/i.test(line) ? 3 : near - 1;
+    return line.replace(NINE, (m) => (near > 0 || (m.includes(" ") && isTfn(m)) ? "*** *** ***" : m));
+  });
+}
 
 const READERS: [RegExp, (pages: string[][]) => Parsed][] = [
   [/Income statements[\s\S]*Employer ABN/, parseIncomeStatement],
@@ -26,7 +37,7 @@ const UNKNOWN = "还不认识这种单据。需要的话请手动填写金额，
 export interface ReadResult { parsed: Parsed | null; problem?: string; unknown?: boolean }
 
 export function readDocument(pages: string[][]): ReadResult {
-  const masked = pages.map((p) => p.map(maskTfn));
+  const masked = pages.map(maskTfn);
   const text = masked.flat().join("\n");
   if (text.trim().length < 40) return { parsed: null, problem: "这个 PDF 没有文字层，多半是扫描件或截图，读不出内容。请手动填写。" };
   const hit = READERS.find(([re]) => re.test(text));

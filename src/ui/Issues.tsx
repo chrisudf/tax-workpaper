@@ -1,12 +1,12 @@
 import { useState } from "react";
-import type { Result } from "../engine/index.ts";
+import { aboutOf, type Result } from "../engine/index.ts";
 import type { StepProps } from "./App.tsx";
 
 type Found = Result["issues"][number];
 const LEVEL = { fix: "必须处理", check: "要确认", info: "提示" } as const;
 /** Which step holds the fields that settle this. */
 function stepOf(i: Found): number {
-  if (i.key.startsWith("unread:")) return 3;
+  if (i.key === "unread") return 3;
   if (i.key.startsWith("doc:")) return i.level === "fix" ? 2 : 1;
   if (i.propertyId || i.key.startsWith("loan:")) return /:(gap|norent|agent)/.test(i.key) ? 1 : 2;
   if (/:(abn|help|health)$/.test(i.key)) return 0;
@@ -25,7 +25,7 @@ export function Issues({ r, edit, go }: StepProps) {
         return list.length > 0 && (
           <section className="card" key={level}>
             <h2>{LEVEL[level]}（{list.length}）</h2>
-            <ul className={`issues ${level}`}>{list.map((i) => <Row key={i.key} i={i} go={() => go(stepOf(i))} settle={(note) => edit((d) => { d.settled[i.key] = note; })} />)}</ul>
+            <ul className={`issues ${level}`}>{list.map((i) => <Row key={i.key} i={i} go={() => go(stepOf(i))} settle={(note) => edit((d) => { d.settled[i.key] = { note, about: aboutOf(i) }; })} />)}</ul>
           </section>
         );
       })}
@@ -45,7 +45,7 @@ function Row({ i, go, settle }: { i: Found; go: () => void; settle: (note: strin
   const [note, setNote] = useState<string | null>(null);
   return (
     <li>
-      <div><b>{i.title}</b><p>{i.detail}</p>
+      <div><b>{i.title}</b><p>{i.detail}</p>{i.before && <p className="before">之前标过已处理（{i.before}），但情况或提示内容变了，请重新看一下。</p>}
         {note !== null && (
           <form onSubmit={(e) => { e.preventDefault(); if (note.trim()) settle(note.trim()); }}>
             <input autoFocus aria-label="处理说明" placeholder="为什么可以放过，例如：和中介确认过" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -54,7 +54,7 @@ function Row({ i, go, settle }: { i: Found; go: () => void; settle: (note: strin
           </form>
         )}
       </div>
-      {note === null && <div className="acts">{i.level !== "info" && <button onClick={go}>去处理</button>}<button className="link" onClick={() => setNote("")}>写说明放过</button></div>}
+      {note === null && <div className="acts">{i.level !== "info" && <button onClick={go}>去处理</button>}<button className="link" onClick={() => setNote(i.before ?? "")}>写说明放过</button></div>}
     </li>
   );
 }

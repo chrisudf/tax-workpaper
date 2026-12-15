@@ -8,9 +8,12 @@ import { RULES, type YearRules } from "./rules.ts";
 
 export interface Result {
   rules: YearRules; loans: LoanYear[]; properties: PropertyResult[]; persons: PersonResult[];
-  /** Open first, then settled. */
-  issues: (Issue & { settled?: string })[];
+  /** Open first, then settled. `before` = the note on an earlier version of this issue; its facts have changed since. */
+  issues: (Issue & { settled?: string; before?: string })[];
 }
+
+/** What a user agrees to when settling an issue. */
+export const aboutOf = (i: Issue) => `${i.level}\n${i.title}\n${i.detail}`;
 
 const LEVEL = { fix: 0, check: 1, info: 2 };
 export function compute(wp: Workpaper): Result {
@@ -28,13 +31,15 @@ export function compute(wp: Workpaper): Result {
     return result;
   });
   for (const d of wp.docs) issues.push(...docIssues(wp, d));
-  // The key holds the count, so settling today's list does not hide a file added tomorrow.
   const unknown = wp.docs.filter((d) => d.unknown);
-  if (unknown.length) issues.push({ key: `unread:${unknown.length}`, level: "check", title: `${unknown.length} 个文件不认识，里面的数字没有计入`, detail: `${unknown.map((d) => d.name).join("、")}。和报税有关的，请手动填写金额。` });
+  if (unknown.length) issues.push({ key: "unread", level: "check", title: `${unknown.length} 个文件不认识，里面的数字没有计入`, detail: `${unknown.map((d) => d.name).join("、")}。和报税有关的，请手动填写金额。` });
   const { results: persons, issues: personal } = computePersons(wp, properties, rules);
   issues.push(...personal);
   if (rules.provisional.length) issues.push({ key: "provisional", level: "info", title: `${rules.label} 有数字还没公布`, detail: `${rules.provisional.join("；")}。` });
-  const all = issues.map((i) => ({ ...i, ...(wp.settled[i.key] && { settled: wp.settled[i.key] }) }));
+  const all: Result["issues"] = issues.map((i) => {
+    const s = wp.settled[i.key];
+    return { ...i, ...(s && (s.about === aboutOf(i) ? { settled: s.note } : { before: s.note })) };
+  });
   return { rules, loans, properties, persons, issues: all.sort((a, b) => +!!a.settled - +!!b.settled || LEVEL[a.level] - LEVEL[b.level]) };
 }
 
