@@ -1,4 +1,5 @@
 import { loanKey, type Cents, type ISODate, type LoanSetup, type LoanStatement, type LoanTxn, type Period, type Workpaper } from "../model.ts";
+import { tr } from "../i18n.ts";
 import { addDays, addMonths, daysBetween, maxDate, minDate, sum, uncovered } from "../util.ts";
 import type { YearRules } from "./rules.ts";
 
@@ -88,16 +89,16 @@ export function topUpOf(l: LoanYear, sameProperty: LoanYear[]): { old: LoanYear;
 
 /** Borrowing costs (s 25-25): over $100 is spread over 5 years or the loan term, and the rest is due when the loan is repaid. */
 export function borrowingDeduction(b: NonNullable<LoanSetup["borrowing"]>, closed: ISODate | undefined, year: Period): { amount: Cents; why: string } {
-  if (!b.start) return { amount: 0, why: "没填放款日期" };
-  if (b.start > year.to) return { amount: 0, why: "贷款在本财年之后才开始" };
+  if (!b.start) return { amount: 0, why: tr("没填放款日期", "the date the loan was drawn is not entered") };
+  if (b.start > year.to) return { amount: 0, why: tr("贷款在本财年之后才开始", "the loan started after this income year") };
   const left = Math.max(0, b.total - b.claimed);
-  if (b.total <= 100_00) return b.start >= year.from ? { amount: left, why: "总额不超过 $100，当年全额抵扣" } : { amount: 0, why: "不超过 $100 的费用只能在发生当年抵扣" };
-  if (closed && closed < year.from) return { amount: 0, why: "贷款在本财年之前已经还清" };
-  if (closed && closed <= year.to) return { amount: left, why: "贷款在本财年还清，余额一次抵完" };
+  if (b.total <= 100_00) return b.start >= year.from ? { amount: left, why: tr("总额不超过 $100，当年全额抵扣", "total is $100 or less, deducted in full this year") } : { amount: 0, why: tr("不超过 $100 的费用只能在发生当年抵扣", "costs of $100 or less can only be deducted in the year they were paid") };
+  if (closed && closed < year.from) return { amount: 0, why: tr("贷款在本财年之前已经还清", "the loan was repaid before this income year") };
+  if (closed && closed <= year.to) return { amount: left, why: tr("贷款在本财年还清，余额一次抵完", "the loan was repaid this income year, so the rest is deducted at once") };
   const end = addDays(addMonths(b.start, Math.round(Math.min(5, b.termYears) * 12)), -1);
   const from = maxDate(b.start, year.from);
-  if (end < from) return { amount: 0, why: "5 年分摊期已经结束" };
+  if (end < from) return { amount: 0, why: tr("5 年分摊期已经结束", "the 5-year spread has ended") };
   const days = daysBetween(from, minDate(end, year.to)) + 1;
   const total = daysBetween(from, end) + 1;
-  return { amount: Math.round((left * days) / total), why: `按天分摊：余额 × ${days}/${total} 天` };
+  return { amount: Math.round((left * days) / total), why: tr(`按天分摊：余额 × ${days}/${total} 天`, `spread by day: balance × ${days}/${total} days`) };
 }

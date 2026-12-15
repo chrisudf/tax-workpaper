@@ -1,3 +1,4 @@
+import { tr } from "../i18n.ts";
 import type { CarriedAsset, Doc, Workpaper } from "../model.ts";
 import { addDays } from "../util.ts";
 import { writeOff } from "./assets.ts";
@@ -15,7 +16,7 @@ export const canRoll = (wp: Workpaper) => !!RULES[wp.fy + 1];
  */
 export function rollForward(wp: Workpaper, r: Result = compute(wp)): Workpaper {
   const next = RULES[wp.fy + 1];
-  if (!next) throw new Error(`还没有 ${wp.fy + 1} 财年的规则`);
+  if (!next) throw new Error(tr(`还没有 ${wp.fy + 1} 财年的规则`, `There are no rules for the ${wp.fy + 1} income year yet`));
   const year = r.rules.period;
   const out = structuredClone(wp);
   out.fy = next.fy;

@@ -4,6 +4,8 @@
 
 不是注册税务代理，不提供税务意见，不替人申报。
 
+界面有中文和英文两种，在左边栏上方切换，选择会记在这个浏览器里。The page is in Chinese and English: use the switch at the top of the sidebar.
+
 ## 能做什么
 
 1. **基本情况**：财年（2025–26、2026–27），一个人或夫妻两人
@@ -29,7 +31,7 @@
 ```sh
 npm ci
 npm run dev      # http://127.0.0.1:8181
-npm test         # 引擎和解析器，加上在模拟浏览器里走一遍六个步骤（tests/ui.test.tsx）
+npm test         # 引擎和解析器，在模拟浏览器里走一遍六个步骤（tests/ui.test.tsx），再用英文跑一遍找漏翻的句子（tests/english.test.ts）
 npm run build    # 类型检查 + 打包到 dist/
 node scripts/read.ts <PDF 或文件夹>   # 看解析器从真实文件读到什么
 node scripts/dump.ts <PDF 或文件夹> <输出文件夹>   # 看逐行文字，写新解析器时用
@@ -40,6 +42,9 @@ src/pdf/       PDF → 按阅读顺序排好的文字行（浏览器和 Node 共
 src/parsers/   文字行 → 结构化单据；加总对不上就拒收，不猜
 src/engine/    规则（按财年）、贷款、物业、个人、对账，全是纯函数
 src/ui/        六个步骤
+src/i18n.ts    两种语言：当前语言、tr()、say()
 ```
+
+**两种语言**：给人看的字都要写两份。在函数里现写的句子用 `tr("中文", "English")`（JSX 也行）；只建一次的表（栏目、类别）每项存 `{ zh, en }`，显示时用 `say()`。中文是原文，测试对的是中文；英文漏翻的话，`tests/english.test.ts` 和 `tests/ui.test.tsx` 里的英文那一组会失败并把那句话打出来。问题的“已处理”说明按中文原文认，所以切换语言之后说明还在。
 
 每年要更新 `src/engine/rules.ts`：税率、Medicare 门槛、医保附加税门槛、私保 rebate、在家办公费率、每公里费率、设备一次抵完的上限、车价上限。每个数字都要对照文件里链接的 ATO 页面。

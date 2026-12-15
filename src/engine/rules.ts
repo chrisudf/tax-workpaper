@@ -1,3 +1,4 @@
+import type { Text } from "../i18n.ts";
 import type { Period } from "../model.ts";
 
 /** Every number here was read from the linked ATO page on 15 Dec 2026, unless the comment says otherwise. */
@@ -21,7 +22,7 @@ export interface YearRules {
   /** Study loan repayments, in dollars of repayment income: nothing up to `min`, 15% from there to `upper`, 17% above. */
   help: { min: number; upper: number };
   /** Figures that stand in for something the ATO has not published yet. */
-  provisional: string[];
+  provisional: Text[];
 }
 
 const ATO = "https://www.ato.gov.au/individuals-and-families";
@@ -75,9 +76,9 @@ export const RULES: Record<number, YearRules> = {
     },
     wfhRate: null, centsPerKm: 91, assetLimit: 20_000_00, carLimit: 69_883_00, standardDeduction: 1_000_00, help: { min: 69_528, upper: 129_717 },
     provisional: [
-      "Medicare levy 低收入门槛暂用 2025–26 的数字",
-      "WFH 固定费率 ATO 还没公布",
-      "2027 年 4 月 1 日后的私保 rebate 比例还没公布",
+      { zh: "Medicare levy 低收入门槛暂用 2025–26 的数字", en: "the Medicare levy low-income thresholds use the 2025–26 figures for now" },
+      { zh: "WFH 固定费率 ATO 还没公布", en: "the ATO has not published the working-from-home fixed rate" },
+      { zh: "2027 年 4 月 1 日后的私保 rebate 比例还没公布", en: "the private health insurance rebate percentages from 1 April 2027 are not published" },
     ],
   },
 };

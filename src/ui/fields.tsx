@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { Cents, Status } from "../model.ts";
 import { statusText } from "../engine/index.ts";
+import { say, tr, type Text } from "../i18n.ts";
 import { cents } from "../util.ts";
 
 export function Field({ label, hint, children, wide }: { label: string; hint?: ReactNode; children: (id: string) => ReactNode; wide?: boolean }) {
@@ -18,25 +19,25 @@ export function Field({ label, hint, children, wide }: { label: string; hint?: R
 export function Money({ id, value, onChange, label, negative }: { id?: string; value: Cents | undefined; onChange: (v: Cents) => void; label?: string; negative?: boolean }) {
   const shown = value ? (value / 100).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
   const [text, setText] = useState(shown);
-  const [bad, setBad] = useState("");
-  useEffect(() => { setText(shown); setBad(""); }, [shown]);
+  const [bad, setBad] = useState<Text>();
+  useEffect(() => { setText(shown); setBad(undefined); }, [shown]);
   const commit = () => {
-    if (!text.trim()) return setBad(""), onChange(0);
+    if (!text.trim()) return setBad(undefined), onChange(0);
     try {
       const v = cents(text);
-      if (v < 0 && !negative) return setBad("不能是负数");
-      setBad("");
+      if (v < 0 && !negative) return setBad({ zh: "不能是负数", en: "Cannot be negative" });
+      setBad(undefined);
       setText((v / 100).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
       onChange(v);
     } catch {
-      setBad("请只填数字，例如 1234.50");
+      setBad({ zh: "请只填数字，例如 1234.50", en: "Enter numbers only, for example 1234.50" });
     }
   };
   return (
     <span className="money">
       <span aria-hidden="true">$</span>
       <input id={id} aria-label={label} inputMode="decimal" value={text} placeholder="0.00" aria-invalid={!!bad} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
-      {bad && <em role="alert">{bad}</em>}
+      {bad && <em role="alert">{say(bad)}</em>}
     </span>
   );
 }
@@ -54,7 +55,7 @@ export function Num({ id, value, onChange, label, max, suffix, placeholder }: { 
     <span className="num">
       <input id={id} aria-label={label} inputMode="decimal" value={text} placeholder={placeholder} aria-invalid={bad} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
       {suffix && <span>{suffix}</span>}
-      {bad && <em role="alert">请填 0 到 {max}</em>}
+      {bad && <em role="alert">{tr(`请填 0 到 ${max}`, `Enter a number from 0 to ${max}`)}</em>}
     </span>
   );
 }

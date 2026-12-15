@@ -1,3 +1,4 @@
+import { tr, type Text } from "./i18n.ts";
 /** All money is integer cents. All dates are ISO yyyy-mm-dd strings, so string comparison orders them. */
 export type Cents = number;
 export type ISODate = string;
@@ -82,8 +83,8 @@ export interface Doc {
   parsed: Parsed | null;
   /** `parsed` was built from this, not read from the file. */
   typed?: TypedEntry;
-  /** Why the file could not be used, in the user's words. */
-  problem?: string;
+  /** Why the file could not be used, in the user's words: in both languages, or one string in files saved before there were two. */
+  problem?: string | Text;
   /** No parser recognises this kind of document. */
   unknown?: boolean;
   propertyId?: string; personId?: string;
@@ -187,7 +188,7 @@ export interface Workpaper {
 export const newPerson = (id: string, name: string): Person => ({ id, name, ageBand: "under65", work: [], other: [] });
 export const newAbn = (): Abn => ({ activity: "", income: [], expenses: [], poolOpening: 0, priorLoss: 0, instalments: 0 });
 /** What to call someone who has not typed a name yet. */
-export const nameOf = (p: Person) => p.name || (p.id === "p2" ? "配偶" : "本人");
+export const nameOf = (p: Person) => p.name || (p.id === "p2" ? tr("配偶", "Spouse") : tr("本人", "You"));
 export const newProperty = (id: string, persons: Person[]): Property => ({
   id, name: "", address: "", strata: false, depreciationMethod: "DV", manual: [], assetChoices: {},
   // Who owns what is on the title. With two people there is no safe guess, so it starts empty and must be filled in.

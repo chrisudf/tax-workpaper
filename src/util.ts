@@ -1,3 +1,4 @@
+import { tr } from "./i18n.ts";
 import type { Cents, ISODate, Period } from "./model.ts";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -6,7 +7,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 export const iso = (y: number, m: number, d: number): ISODate => {
   const full = y < 100 ? 2000 + y : y;
   const t = new Date(Date.UTC(full, m - 1, d));
-  if (t.getUTCFullYear() !== full || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) throw new Error(`日期无效 ${d}/${m}/${y}`);
+  if (t.getUTCFullYear() !== full || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) throw new Error(tr(`日期无效 ${d}/${m}/${y}`, `Not a valid date: ${d}/${m}/${y}`));
   return `${full}-${pad(m)}-${pad(d)}`;
 };
 export const monthNo = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
@@ -16,7 +17,7 @@ export function auDate(text: string): ISODate {
   if (n) return iso(+n[3], +n[2], +n[1]);
   const w = text.trim().match(/^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})$/);
   if (w && monthNo(w[2])) return iso(+w[3], monthNo(w[2]), +w[1]);
-  throw new Error(`日期无效 ${text}`);
+  throw new Error(tr(`日期无效 ${text}`, `Not a valid date: ${text}`));
 }
 
 const day = (d: ISODate) => Date.parse(`${d}T00:00:00Z`) / 86_400_000;
@@ -33,7 +34,7 @@ export const minDate = (a: ISODate, b: ISODate) => (a < b ? a : b);
 export function cents(text: string): Cents {
   const t = text.replace(/[\s$,+]/g, "");
   const m = t.match(/^(-?)(\d+)(?:\.(\d{1,2}))?(CR|DR)?$/i);
-  if (!m) throw new Error(`金额无效 ${text}`);
+  if (!m) throw new Error(tr(`金额无效 ${text}`, `Not a valid amount: ${text}`));
   const v = +m[2] * 100 + (m[3] ? +m[3].padEnd(2, "0") : 0);
   return (m[1] ? -v : v) * (/cr/i.test(m[4] ?? "") ? -1 : 1) || 0;
 }
