@@ -86,6 +86,15 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
     const bare = tr(`可出租 ${days}/${all} 天`, `available for rent ${days} of ${all} days`);
     return { amount: Math.round((amount * days) / all), note: tr(`，${bare}`, `, ${bare}`), bare };
   };
+  // Sold part way through the year: depreciation and capital works stop with the sale, without the user having to apportion.
+  const sold = p.partYear === "notOwned" && rented.to < year.to;
+  const untilSold = (amount: Cents, from: ISODate): { amount: Cents; note: string; bare: string } => {
+    const all = daysIn({ from, to: year.to });
+    const days = sold ? Math.max(0, daysBetween(from, rented.to) + 1) : all;
+    if (days >= all || !amount) return { amount, note: "", bare: "" };
+    const bare = tr(`卖出前 ${days}/${all} 天`, `${days} of ${all} days, until it was sold`);
+    return { amount: Math.round((amount * days) / all), note: tr(`，${bare}`, `, ${bare}`), bare };
+  };
   if (!p.availableFrom) issue("check", "available", tr("还没填开始出租的日期", "The date it was first available for rent is not entered"), tr("myTax 要填首次可出租的日期。不出租的时间段，费用要按天分摊。", "myTax asks for the date the property was first available for rent. For any time it was not available for rent, costs have to be apportioned by day."));
   else if (partYear && !p.partYear)
     issue("fix", "partyear", tr("不可出租的那段时间，房子在自己手里吗？", "Did you hold the property while it was not available for rent?"), tr(`可出租期间是 ${showPeriod(rented)}。其余时间房子在自己手里（自住、空着没招租、装修）的话，利息、市政费、保险、折旧这些持有成本只能按可出租的天数抵；那时还没买或者已经卖了，就不用分摊。请在这处房的资料里选。回答之前按要分摊来算。`, `The period available for rent is ${showPeriod(rented)}. If you held the property the rest of the time (living in it, vacant and not advertised, renovating), holding costs such as interest, council rates, insurance and depreciation can only be claimed for the days it was available for rent. If you had not bought it yet or had already sold it, nothing needs apportioning. Choose one in this property's details. Until you answer, the costs are apportioned.`));
@@ -108,7 +117,9 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
   const topShare = Math.max(0, ...Object.values(p.shares)) / 100;
   const writeOffLine = (label: string, a: Omit<Asset, "method">, status: Status, source: string) => {
     const w = writeOff({ ...a, method: p.depreciationMethod }, year);
-    const h = held(w.amount, { from: maxDate(a.date, year.from), to: year.to }, tr("设备和工程的折旧", "depreciation on assets and capital works"));
+    const from = maxDate(a.date, year.from);
+    // The low-value pool and an immediate write-off do not count days, so a sale does not cut them.
+    const h = sold && (a.choice === "life" || a.choice === "capitalWorks") ? untilSold(w.amount, from) : held(w.amount, { from, to: year.to }, tr("设备和工程的折旧", "depreciation on assets and capital works"));
     if (h.amount) lines.push({ category: a.choice === "capitalWorks" ? "capitalWorks" : "declineInValue", label: tr(`${label}（${w.why}${h.note}）`, `${label} (${w.why}${h.note})`), amount: h.amount, status, source, ...(a.choice === "pool" && { pool: true }) });
   };
   // The agent reader marks money a tenant paid back with a Chinese suffix, and that label is saved in the workpaper.
@@ -175,7 +186,7 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
     const gaps = uncovered(rented, agents.map((d) => d.parsed.period));
     if (gaps.length) issue("fix", "agentgap", tr("中介报表没有盖住整个财年", "Agent statements do not cover the whole income year"), tr(`缺 ${gaps.map(showPeriod).join("、")}。`, `Missing ${gaps.map(showPeriod).join(", ")}.`));
   }
-  const agentPaid = (c: RentalCategory) => sum(agents.flatMap((d) => d.parsed.lines).filter((l) => l.category === c).map((l) => l.amount));
+  const agentPaid = (c: RentalCategory) => sum(agents.flatMap((d) => d.parsed.lines.filter((l, i) => (p.lineCategory?.[`${d.id}:${i}`] ?? l.category) === c).map((l) => l.amount)));
 
   /** A cost the agent already paid must not be counted again from the bill itself. */
   const addBills = (c: RentalCategory, bills: { label: string; amount: Cents; status: Status; source: string }[]) => {
@@ -261,7 +272,7 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
     // The report's own first year already starts on the day it was written for.
     const span = { from: maxDate(row.from ?? year.from, year.from), to: year.to };
     const what = tr("折旧报告", "depreciation schedule");
-    const [dv, works] = [held(row.div40, span, what), held(row.div43, span, what)];
+    const [dv, works] = sold ? [untilSold(row.div40, span.from), untilSold(row.div43, span.from)] : [held(row.div40, span, what), held(row.div43, span, what)];
     add("declineInValue", tr(`折旧报告（${p.depreciationMethod === "DV" ? "余额递减法" : "直线法"}${dv.note}）`, `Depreciation schedule (${p.depreciationMethod === "DV" ? "diminishing value" : "prime cost"}${dv.note})`), dv.amount, dv.note ? "review" : "verified", schedules[0].name);
     add("capitalWorks", tr(`折旧报告${works.bare && `（${works.bare}）`}`, `Depreciation schedule${works.bare && ` (${works.bare})`}`), works.amount, works.note ? "review" : "verified", schedules[0].name);
   } else if (schedules.length) issue("fix", "scheduleyear", tr("折旧报告里没有本财年", "The depreciation schedule has no row for this income year"), tr(`${schedules[0].name} 没有 ${r.label} 这一行。`, `${schedules[0].name} has no row for ${r.label}.`));
@@ -291,6 +302,7 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
       issue("check", `borrowing:${l.key}`, tr(`${l.key} 的借款费用填了吗？`, `Have you entered the borrowing expenses for ${l.key}?`), tr(`申请费、LMI、抵押登记费超过 $100 的要分 5 年抵扣${l.closed ? "；这笔贷款在本财年还清，没抵完的余额今年一次抵完" : ""}。${hint}`, `Application fees, LMI and mortgage registration fees over $100 are deducted over 5 years${l.closed ? "; this loan was repaid this income year, so whatever is left is deducted this year" : ""}.${hint}`));
     }
     if (l.missing.length) issue("fix", `loangap:${l.key}`, tr(`${l.key} 缺对账单`, `Loan statements missing for ${l.key}`), tr(`缺 ${l.missing.map(showPeriod).join("、")}，利息可能少算。`, `Missing ${l.missing.map(showPeriod).join(", ")}, so the interest may be understated.`));
+    for (const name of l.overlapping) issue("check", `loanoverlap:${l.key}:${name}`, tr(`${name} 和同一笔贷款的另一份对账单日期重叠`, `${name} overlaps another statement of the same loan`), tr("手工录入的只有一个利息合计，拆不开，所以这一份没有计入，免得利息算两遍。重叠以外的日子如果也要算，请把录入的期间和利息改成只含没重叠的部分。", "A typed-in statement has one interest total that cannot be split, so this one is not counted, to avoid counting interest twice. If it also covers days the other does not, change the typed period and interest to those days only."));
     if (l.interestMismatch) issue("check", `loandiff:${l.key}`, tr(`${l.key} 的两个利息数字不一样`, `The two interest figures for ${l.key} differ`), tr(`银行打印的财年合计是 ${money(l.interestMismatch.stated)}，逐笔相加是 ${money(l.interestMismatch.rows)}。目前用银行的合计。`, `The bank's printed total for the income year is ${money(l.interestMismatch.stated)} and the rows add up to ${money(l.interestMismatch.rows)}. The bank's total is used for now.`));
     for (const t of l.laterDraws)
       issue("check", `redraw:${l.key}:${t.date}:${t.amount}`, tr(`${l.key} 在 ${showDate(t.date)} 又提了 ${money(t.amount)}`, `${l.key} had a further drawing of ${money(t.amount)} on ${showDate(t.date)}`), tr("这笔钱提出来之后没有直接付给投资房的话，对应的利息不能抵扣，要把可抵比例调低。", "If this money was not paid straight to the rental property after it was drawn, the interest on it cannot be deducted and the share used for investment has to be lowered."));

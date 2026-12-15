@@ -7,7 +7,7 @@ type Found = Result["issues"][number];
 const levelName = (l: Found["level"]) => ({ fix: tr("必须处理", "Must fix"), check: tr("要确认", "To confirm"), info: tr("提示", "Note") })[l];
 /** Which step holds the fields that settle this. */
 function stepOf(i: Found): number {
-  if (i.key === "unread") return 3;
+  if (i.key === "unread") return 1;
   if (i.key.startsWith("doc:")) return i.level === "fix" ? 2 : 1;
   if (i.propertyId || i.key.startsWith("loan:")) return /:(gap|norent|agent)/.test(i.key) ? 1 : 2;
   if (/:(help|health)$/.test(i.key)) return 0;

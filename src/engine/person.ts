@@ -231,7 +231,7 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
       b.issue("info", "abn:instalments", tr("明年 ATO 可能要求按季度预缴税", "The ATO may ask for quarterly PAYG instalments next year"), tr("经营和投资收入到 $4,000、要补的税到 $1,000，ATO 会自动把你加进 PAYG instalments。现在就把每笔收款里的税单独存起来。", "Once business and investment income reaches $4,000 and the tax to pay reaches $1,000, the ATO puts you into PAYG instalments automatically. Start setting aside the tax out of each payment you receive now."));
     return {
       person: p, lines: b.lines, rentNet: b.rentNet, surchargeIncome: b.surchargeIncome, taxable: b.taxable, tax, lito: offset,
-      tests: b.tests, policies: health.flatMap((d) => d.parsed.lines.map((l) => ({ ...l, source: d.name }))), uninsured: cover.some((c) => c.days !== undefined) ? uninsured : undefined,
+      tests: b.tests, policies: health.flatMap((d) => d.parsed.lines.map((l) => ({ ...l, source: d.name }))), uninsured: uninsured || cover.every((c) => c.days !== undefined) ? uninsured : undefined,
       medicare, mls, rebate, tier, abn: b.abn, smallBusiness, instalments, help, abnTax, credits: fito + b.franking, withheld: b.withheld, marginal: marginalRate(b.taxable, r), outcome,
     };
   });

@@ -15,6 +15,8 @@ export interface LoanYear {
   charges: Record<number, Cents>;
   /** At least one statement was typed in by hand, so the interest is the user's figure and not the bank's. */
   typed?: boolean;
+  /** Typed-in statements left out because another statement of this loan covers some of the same days. */
+  overlapping: string[];
 }
 
 export const emptySetup = (): LoanSetup => ({ purpose: "unset", deductiblePct: 100 });
@@ -35,22 +37,31 @@ export function mergeTxns(statements: LoanStatement[]): LoanTxn[] {
 }
 
 export function loanYears(wp: Workpaper, r: YearRules): LoanYear[] {
-  const groups = new Map<string, { id: string; s: LoanStatement; typed: boolean }[]>();
+  const groups = new Map<string, { id: string; name: string; s: LoanStatement; typed: boolean }[]>();
   for (const d of wp.docs) {
     if (d.parsed?.kind !== "loanStatement") continue;
     const k = loanKey(d.parsed);
-    groups.set(k, [...(groups.get(k) ?? []), { id: d.id, s: d.parsed, typed: !!d.typed }]);
+    groups.set(k, [...(groups.get(k) ?? []), { id: d.id, name: d.name, s: d.parsed, typed: !!d.typed }]);
   }
   const out: LoanYear[] = [];
-  for (const [key, docs] of groups) {
+  for (const [key, all] of groups) {
+    // Rows read from two statements are matched one by one, but a typed total is one lump: it only counts for days nothing else covers.
+    const docs = all.filter((d) => !d.typed);
+    const overlapping: string[] = [];
+    for (const d of all.filter((x) => x.typed)) {
+      if (docs.some(({ s }) => s.period.from <= d.s.period.to && d.s.period.from <= s.period.to)) overlapping.push(d.name);
+      else docs.push(d);
+    }
+    const typed = new Set(docs.filter((d) => d.typed).map((d) => d.s));
     const st = docs.map((d) => d.s).sort((a, b) => a.period.to.localeCompare(b.period.to) || b.period.from.localeCompare(a.period.from));
     const txns = mergeTxns(st);
     const first = [...st].sort((a, b) => a.period.from.localeCompare(b.period.from))[0];
     const last = st.at(-1)!;
     const draws = txns.filter((t) => t.type === "drawdown");
-    const opened = first.opening === 0 ? draws[0]?.date : undefined;
+    // A balance left blank on a typed statement is stored as 0 and proves neither.
+    const opened = first.opening === 0 && !typed.has(first) ? draws[0]?.date : undefined;
     const lastPaid = txns.filter((t) => t.type === "repayment").at(-1);
-    const closed = last.closing <= 0 && lastPaid && (last.opening > 0 || opened) ? lastPaid.date : undefined;
+    const closed = last.closing <= 0 && !typed.has(last) && lastPaid && (last.opening > 0 || opened) ? lastPaid.date : undefined;
     const active = { from: opened ?? first.period.from, to: closed ?? last.period.to };
     // An open loan is expected to run through the whole year; a closed one only until it was paid out.
     const window = { from: maxDate(r.period.from, opened ?? r.period.from), to: minDate(r.period.to, closed ?? r.period.to) };
@@ -70,7 +81,7 @@ export function loanYears(wp: Workpaper, r: YearRules): LoanYear[] {
       interest: stated ?? rows, interestSource: stated === undefined ? "rows" : "stated",
       ...(stated !== undefined && !missing.length && stated !== rows && { interestMismatch: { stated, rows } }),
       fees: txns.filter((t) => t.type === "fee" && inYear(t)),
-      missing, charges: Object.assign({}, ...st.map((s) => s.statedCharges)), ...(docs.some((d) => d.typed) && { typed: true }),
+      missing, charges: Object.assign({}, ...st.map((s) => s.statedCharges)), ...(typed.size && { typed: true }), overlapping,
     });
   }
   return out.sort((a, b) => a.active.from.localeCompare(b.active.from));

@@ -19,7 +19,7 @@ export function fromTyped(e: TypedEntry): Parsed {
     case "loanStatement": {
       if (!e.lender?.trim() || !e.account?.trim()) throw new Error(tr("请填银行和贷款账号（后几位就行），用来把同一笔贷款的对账单串起来", "Enter the bank and the loan account number (the last few digits are enough). They link the statements of the same loan"));
       // One total cannot be split across 30 June, and interest has to land in the right year.
-      if (fyOf(e.from) !== fyOf(e.to)) throw new Error(tr("这份对账单跨了 6 月 30 日。请分成两份录：到 6 月 30 日为止的一份，7 月 1 日起的一份", "This statement runs across 30 June. Enter it as two: one up to 30 June and one from 1 July"));
+      if (fyOf(e.from) !== fyOf(e.to)) throw new Error(tr("这份对账单跨了 6 月 30 日。请只录本财年的那一段：日期改到 6 月 30 日为止（或 7 月 1 日起），利息只加这一段的", "This statement runs across 30 June. Enter only the part in this income year: end it on 30 June (or start it on 1 July) and add up the interest for that part only"));
       return {
         kind: "loanStatement", lender: e.lender.trim(), account: e.account.trim(), period, opening: e.opening ?? 0, closing: e.closing ?? 0,
         // `desc` is saved in the workpaper and never shown, so it stays in one language.

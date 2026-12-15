@@ -326,6 +326,21 @@ describe("property", () => {
     w.docs[2] = doc([f.depreciation[0], f.depreciation[1].map((l) => l.replace("2 1/7/2025 to 30/6/2026 900.00", "2 1/9/2025 to 30/6/2026 (303 days) 900.00"))]);
     expect([total(w, "declineInValue"), total(w, "capitalWorks")]).toEqual([1_000_00, 3_000_00]);
   });
+  it("does not count a bill again once the user says which agent row paid it", () => {
+    const d = doc(f.agentLedgerWith([["BCC 4411", "500.00"]], "1,050.00"));
+    const w = paper([d, doc(f.rates(), { propertyId: "h" })], (x) => { x.properties[0].address = "7/9 Banksia Pl"; });
+    const [row] = compute(w).properties[0].guessed;
+    w.properties[0].lineCategory = { [row.key]: "councilRates" };
+    expect(total(w, "councilRates")).toBe(500_00);
+    expect(keys(w)).toContain("h:double:councilRates");
+  });
+  it("stops depreciation when the property is sold, and leaves the pool alone", () => {
+    const w = paper([doc(f.depreciation)], (x) => {
+      Object.assign(x.properties[0], { availableFrom: "2024-01-01", availableTo: "2025-12-31", partYear: "notOwned", carried: [{ id: "c", label: "Alarm", cost: 440_00, date: "2025-07-08", choice: "pool" }] });
+    });
+    const part = (c: number) => Math.round((c * 184) / 365);
+    expect([total(w, "capitalWorks"), total(w, "declineInValue")]).toEqual([part(3_000_00), part(1_000_00) + 82_50]);
+  });
   it("takes last year's premium from a renewal notice sent in the last quarter", () => {
     expect(total(paper([doc(f.insurance())]), "insurance")).toBe(1_100_00);
     expect(total(paper([doc(f.insurance("5 August 2025"))]), "insurance")).toBe(1_200_00);
@@ -501,7 +516,11 @@ describe("person", () => {
       "Your spouse's reportable superannuation contributions": "5000.00", "Your spouse's Australian Government pensions and allowances": "700.00",
     });
     expect(of("Blair Sample", "Spouse details")["Your spouse's taxable income"]).toBe("100000.00");
-    // Only Alex has a statement, and it covers the whole year: the family is treated as covered.
+    // Only Alex has a statement: the sheet does not answer for the family until Blair's cover is known.
+    const family = "Were you and all your dependants covered by an appropriate level of private patient hospital cover from 1 July 2025 to 30 June 2026?";
+    expect(of("Alex Sample", "Medicare")[family]).toBe("（没回答）");
+    w.persons[1].hospitalAllYear = true;
+    rows.splice(0, rows.length, ...fillingSheet(compute(w)));
     expect(of("Alex Sample", "Medicare")).toMatchObject({
       "Were you and all your dependants covered by an appropriate level of private patient hospital cover from 1 July 2025 to 30 June 2026?": "Yes",
       "Health insurer ID (B)": "ABC", "Benefit code (L)": "31", "Tax claim code": "C",
@@ -595,6 +614,18 @@ describe("typed-in documents", () => {
     w.docs.pop();
     expect(compute(w).loans[0].missing).toEqual([{ from: "2026-01-01", to: "2026-06-30" }]);
   });
+  it("counts a typed loan statement only for days no other statement covers, and reads nothing into its balances", () => {
+    const boc = "Bank of China 100000000000001";
+    const entry: TypedEntry = { kind: "loanStatement", lender: "Bank of China", account: "100000000000001", from: "2026-02-01", to: "2026-02-28", amount: 9_000_00 };
+    const w = paper([typed("scan", entry), doc(f.boc())], (x) => { x.loans[boc] = { purpose: "property", propertyId: "h", deductiblePct: 100, borrowingNone: true }; });
+    const alone = compute(paper([doc(f.boc())])).loans[0].interest;
+    expect(compute(w).loans[0]).toMatchObject({ key: boc, interest: alone, overlapping: ["scan.jpg"] });
+    expect(keys(w, "check")).toContain(`h:loanoverlap:${boc}:scan.jpg`);
+    // A later drawing is still asked about when the earlier, typed statement has no opening balance.
+    const s = paper([typed("first", { ...entry, lender: "St.George", account: "111222300", from: "2025-06-01", to: "2025-06-30" }), doc(f.stGeorgeWithdrawal)]);
+    expect(compute(s).loans[0].opened).toBeUndefined();
+    expect(compute(s).loans[0].laterDraws).toHaveLength(1);
+  });
 });
 
 describe("next year", () => {
@@ -632,6 +663,12 @@ describe("next year", () => {
     const lines = compute(n).properties[0].lines;
     expect(lines.filter((l) => l.pool).map((l) => l.amount)).toEqual([134_06]);
     expect(lines.filter((l) => l.category === "borrowing").map((l) => l.amount)).toEqual([365_00]);
+  });
+  it("keeps a water bill issued in the new year for a period before it", () => {
+    const entry: TypedEntry = { kind: "waterBill", from: "2026-04-01", to: "2026-06-20", issued: "2026-07-03", amount: 300_00 };
+    const w = paper([{ id: "w", name: "w.jpg", hash: "w", pages: 0, parsed: fromTyped(entry), typed: entry, propertyId: "h" }]);
+    expect(total(w, "water")).toBe(0);
+    expect(total(rollForward(w), "water")).toBe(300_00);
   });
   it("drops what is finished: a property no longer let, an asset with nothing left, a year without rules", () => {
     const w = paper([], (x) => {

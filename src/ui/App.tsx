@@ -75,7 +75,10 @@ export function App() {
       for (const [hash, file] of s.files) files.set(hash, file);
       replace(next); setKept(s.at);
       setNote({ zh: `已恢复这个浏览器里自动保存的进度（${new Date(s.at).toLocaleString("zh-CN")}）。`, en: `Restored the saved progress kept in this browser (${new Date(s.at).toLocaleString("en-AU")}).` });
-    }).catch(() => { if (live) setNote({ zh: "这个浏览器里自动保存的进度读不出来，没有恢复。", en: "The saved progress kept in this browser could not be read, so nothing was restored." }); });
+    }).catch(() => { 
+      // Saving now would replace the copy that could not be read, originals included.
+      if (live) { setAuto(false); setNote({ zh: "这个浏览器里自动保存的进度读不出来，没有恢复，这次也先不自动保存。原来那份还在浏览器里；重新勾选自动保存，会用页面上的内容把它换掉。", en: "The saved progress kept in this browser could not be read, so nothing was restored and automatic saving is off for this visit. The old copy is still in the browser. Ticking the box again replaces it with what is on the page." }); }
+    });
     return () => { live = false; };
     // Once, when the page opens: switching it on later must not replace what is on the page.
   }, []);

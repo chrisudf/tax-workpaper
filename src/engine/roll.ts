@@ -72,7 +72,9 @@ export function rollForward(wp: Workpaper, r: Result = compute(wp)): Workpaper {
     const x = d.parsed;
     if (!x || (d.propertyId && gone.has(d.propertyId))) return false;
     if (x.kind === "loanStatement" || x.kind === "depreciationSchedule") return true;
-    return (x.kind === "ratesNotice" || x.kind === "levyNotice" || x.kind === "waterBill") && x.period.to > year.to;
+    // A water bill belongs to the year it was issued in, even when its period ended before 30 June.
+    if (x.kind === "waterBill") return x.issued > year.to;
+    return (x.kind === "ratesNotice" || x.kind === "levyNotice") && x.period.to > year.to;
   };
   out.docs = out.docs.filter(stays);
   return out;
