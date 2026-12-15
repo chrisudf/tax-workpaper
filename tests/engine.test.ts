@@ -461,6 +461,27 @@ describe("person", () => {
     w.docs[0].personId = "a";
     expect(me(w).taxable).toBe(100_000_00);
   });
+  it("counts tax already taken out of interest, parental leave pay and government payments", () => {
+    const w = alone((x) => {
+      x.persons[0].other = [
+        { id: "p", kind: "parentalLeave", note: "", amount: 18_000_00, status: "verified", withheld: 2_000_00 },
+        { id: "i", kind: "interest", note: "", amount: 500_00, status: "verified", withheld: 235_00 },
+        { id: "g", kind: "govAllowance", note: "", amount: 1_000_00, status: "estimate" },
+        { id: "o", kind: "otherIncome", note: "", amount: 100_00, status: "estimate", withheld: 400_00 },
+        { id: "d", kind: "donations", note: "", amount: 50_00, status: "estimate", withheld: 10_00 },
+      ];
+    });
+    expect(me(w)).toMatchObject({ taxable: 119_550_00, withheld: 22_000_00 + 2_000_00 + 235_00 });
+    const rows = fillingSheet(compute(w)).map((r) => [r.field, r.value]);
+    expect(rows).toEqual(expect.arrayContaining([
+      ["Salary, wages, allowances, tips, bonuses etc", "18000.00"], ["Salary, wages, allowances, tips, bonuses etc – Tax withheld", "2000.00"],
+      ["Interest – Gross interest", "500.00"], ["Interest – TFN amounts withheld", "235.00"],
+      ["Australian Government payments such as JobSeeker, Youth Allowance and Austudy", "1000.00"],
+    ]));
+    expect(rows.some(([field]) => field === "Other income – Tax withheld")).toBe(false);
+    expect(keys(w, "fix")).toEqual(["a:withheld:o"]);
+    expect(keys(w)).toEqual(expect.arrayContaining(["a:govoffset", "a:ppl"]));
+  });
   it("asks for ABN details once the box is ticked, and caps foreign tax at $1,000", () => {
     const w = alone((x) => { x.persons[0].hasAbnIncome = true; x.persons[0].other = [{ id: "f", kind: "foreignTax", note: "", amount: 3_000_00, status: "estimate" }]; });
     expect(keys(w, "fix")).toEqual(expect.arrayContaining(["a:abn:empty", "a:fito"]));

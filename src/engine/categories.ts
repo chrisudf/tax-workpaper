@@ -37,17 +37,20 @@ export const WORK: Record<WorkItem["kind"], { zh: string; field: string }> = {
   other: { zh: "其他工作支出", field: "Other work-related expenses" },
 };
 
-/** effect: what the amount does to the return. */
-export const OTHER: Record<OtherKind, { zh: string; field: string; effect: "income" | "deduction" | "credit" }> = {
-  interest: { zh: "银行利息", field: "Interest", effect: "income" },
-  dividendsUnfranked: { zh: "股息（未完税部分）", field: "Dividends – Unfranked amount", effect: "income" },
+/** effect: what the amount does to the return. withheld: where tax the payer took out goes, for income that can have it. */
+export const OTHER: Record<OtherKind, { zh: string; field: string; effect: "income" | "deduction" | "credit"; withheld?: string }> = {
+  interest: { zh: "银行利息", field: "Interest – Gross interest", effect: "income", withheld: "Interest – TFN amounts withheld" },
+  dividendsUnfranked: { zh: "股息（未完税部分）", field: "Dividends – Unfranked amount", effect: "income", withheld: "Dividends – TFN amounts withheld" },
   dividendsFranked: { zh: "股息（已完税部分）", field: "Dividends – Franked amount", effect: "income" },
   frankingCredits: { zh: "Franking credit", field: "Dividends – Franking credit", effect: "income" },
   foreignIncome: { zh: "海外收入（税前）", field: "Other net foreign source income", effect: "income" },
   foreignTax: { zh: "海外已缴税", field: "Foreign income tax offset", effect: "credit" },
   capitalGain: { zh: "净资本利得（亏损抵扣和 50% 折扣之后）", field: "Net capital gain", effect: "income" },
   ess: { zh: "员工股票（ESS）折扣", field: "Employee share schemes – Total assessable discount amount", effect: "income" },
-  otherIncome: { zh: "其他应税收入", field: "Other income", effect: "income" },
+  parentalLeave: { zh: "政府带薪育儿假（Parental Leave Pay）", field: "Salary, wages, allowances, tips, bonuses etc", effect: "income", withheld: "Salary, wages, allowances, tips, bonuses etc – Tax withheld" },
+  govAllowance: { zh: "政府津贴（JobSeeker、Youth Allowance、Austudy 等）", field: "Australian Government payments such as JobSeeker, Youth Allowance and Austudy", effect: "income", withheld: "Australian Government payments such as JobSeeker, Youth Allowance and Austudy – Tax withheld" },
+  govPension: { zh: "政府养老金、照顾者补助（应税的）", field: "Australian Government payments such as pensions and carer payments", effect: "income", withheld: "Australian Government payments such as pensions and carer payments – Tax withheld" },
+  otherIncome: { zh: "其他应税收入", field: "Other income", effect: "income", withheld: "Other income – Tax withheld" },
   superDeduction: { zh: "个人税前补 super", field: "Personal superannuation contributions", effect: "deduction" },
   donations: { zh: "捐款（DGR 机构）", field: "Gifts or donations", effect: "deduction" },
   taxAffairs: { zh: "上一年付的报税费", field: "Cost of managing tax affairs – Other expenses", effect: "deduction" },

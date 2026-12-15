@@ -84,8 +84,12 @@ export interface WorkItem {
 export type OtherKind =
   | "interest" | "dividendsUnfranked" | "dividendsFranked" | "frankingCredits" | "foreignIncome" | "foreignTax"
   | "capitalGain" | "ess" | "superDeduction" | "donations" | "taxAffairs" | "debtDeductions" | "incomeProtection"
-  | "otherIncome" | "otherDeduction";
-export interface OtherItem { id: string; kind: OtherKind; note: string; amount: Cents; status: Status }
+  | "otherIncome" | "otherDeduction" | "parentalLeave" | "govAllowance" | "govPension";
+export interface OtherItem {
+  id: string; kind: OtherKind; note: string; amount: Cents; status: Status;
+  /** Tax the payer already took out, for the kinds of income that can have it. */
+  withheld?: Cents;
+}
 
 export interface AbnIncome {
   id: string; client: string;

@@ -121,6 +121,7 @@ thead th { border-top: 0; color: var(--soft); font-size: .82rem; }
 .item > input { flex: 1; }
 .item > .money { flex: 0 0 150px; }
 .item > select:nth-last-child(2) { flex-basis: 100px; }
+.item.sub { margin: -.2rem 0 .7rem; justify-content: flex-end; align-items: center; color: var(--soft); font-size: .88rem; }
 .item.block { display: block; border-top: 1px solid var(--line); padding-top: .7rem; margin-top: .7rem; }
 .item.block .field { max-width: 30rem; }
 .pager { display: flex; justify-content: space-between; margin: 1.5rem 0; }

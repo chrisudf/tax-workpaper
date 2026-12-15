@@ -116,8 +116,21 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
   }
 
   // --- Other income and deductions ------------------------------------------------------------------------------------
-  for (const o of p.other) put(OTHER[o.kind].effect, OTHER[o.kind].field, o.note || OTHER[o.kind].zh, o.amount, o.status, "手动填写");
+  for (const o of p.other) {
+    const info = OTHER[o.kind];
+    const label = o.note || info.zh;
+    put(info.effect, info.field, label, o.amount, o.status, "手动填写");
+    if (!info.withheld || !o.withheld) continue;
+    if (o.withheld > o.amount) {
+      issue("fix", `withheld:${o.id}`, `「${label}」扣的税比收入还多`, `收入 ${money(o.amount)}，已扣税 ${money(o.withheld)}。收入要填税前的数字。改好之前，这笔扣的税没有计入。`);
+      continue;
+    }
+    put("credit", info.withheld, `${label}：已经扣的税`, o.withheld, o.status, "手动填写");
+    withheld += o.withheld;
+  }
   const other = (kind: string) => sum(p.other.filter((o) => o.kind === kind).map((o) => o.amount));
+  if (other("govAllowance") || other("govPension")) issue("check", "govoffset", "没有计算政府补助带来的抵免", "领 JobSeeker 这类津贴的人有 beneficiary tax offset，领养老金的人可能有 SAPTO，myTax 会自己算。实际要交的税会比这里少，这里的结果只能当上限看。");
+  if (other("parentalLeave") && statements.length) issue("info", "ppl", "Parental Leave Pay 不要重复填", "雇主代发的，已经在雇主的 Income statement 里；Services Australia 直接发的，在 myGov 的 Centrelink payment summary 里。这里只填后一种。");
   if (other("superDeduction")) issue("check", "super", "补 super 抵扣要先拿到基金的确认信", "要交 Notice of intent to claim，并且在报税之前收到基金的确认（acknowledgement）。没有确认信，这笔抵扣无效。");
   if (other("foreignTax") > 1_000_00) issue("fix", "fito", "海外已缴税超过 $1,000", "超过 $1,000 要另外算抵免上限，V0 只按 $1,000 计入。");
 

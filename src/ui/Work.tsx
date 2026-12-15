@@ -74,15 +74,23 @@ function PersonWork({ p, i, rate, edit, taxable, marginal }: { p: Person; i: num
       <button onClick={() => set((x) => { x.work.push({ id: crypto.randomUUID(), kind: x.work.some((w) => w.kind === "wfh") ? "equipment" : "wfh", note: "", amount: 0, workPct: 100 }); })}>加一笔工作支出</button>
 
       <h3>其他收入、抵扣和抵免</h3>
-      <p className="hint">利息、股息、员工股票大多会在 myTax 里预填，填在这里是为了算总数和核对。股票买卖填算好的净资本利得。</p>
+      <p className="hint">利息、股息、员工股票、政府补助大多会在 myTax 里预填，填在这里是为了算总数和核对。股票买卖填算好的净资本利得。收入都填税前的数字，被扣过税的另填“已经扣的税”。</p>
       {p.other.map((o, j) => (
-        <div className="item" key={o.id}>
-          <Select label="类型" value={o.kind} options={OTHER_KINDS} onChange={(v) => set((x) => { x.other[j].kind = v; })} />
-          <input aria-label="说明" placeholder="说明" value={o.note} onChange={(e) => set((x) => { x.other[j].note = e.target.value; })} />
-          <Money label="金额" value={o.amount} onChange={(v) => set((x) => { x.other[j].amount = v; })} />
-          <Select label="状态" value={o.status} options={[["estimate", "估算"], ["verified", "有凭证"]]} onChange={(v) => set((x) => { x.other[j].status = v; })} />
-          <button className="link" onClick={() => set((x) => { x.other.splice(j, 1); })}>删除</button>
-        </div>
+        <Fragment key={o.id}>
+          <div className="item">
+            <Select label="类型" value={o.kind} options={OTHER_KINDS} onChange={(v) => set((x) => { x.other[j].kind = v; if (!OTHER[v].withheld) delete x.other[j].withheld; })} />
+            <input aria-label="说明" placeholder="说明" value={o.note} onChange={(e) => set((x) => { x.other[j].note = e.target.value; })} />
+            <Money label="金额" value={o.amount} onChange={(v) => set((x) => { x.other[j].amount = v; })} />
+            <Select label="状态" value={o.status} options={[["estimate", "估算"], ["verified", "有凭证"]]} onChange={(v) => set((x) => { x.other[j].status = v; })} />
+            <button className="link" onClick={() => set((x) => { x.other.splice(j, 1); })}>删除</button>
+          </div>
+          {OTHER[o.kind].withheld && (
+            <div className="item sub">
+              <span>其中已经扣的税（没有就空着）</span>
+              <Money label="已经扣的税" value={o.withheld} onChange={(v) => set((x) => { x.other[j].withheld = v || undefined; })} />
+            </div>
+          )}
+        </Fragment>
       ))}
       <button onClick={() => set((x) => { x.other.push({ id: crypto.randomUUID(), kind: "interest", note: "", amount: 0, status: "estimate" }); })}>加一项</button>
     </section>
