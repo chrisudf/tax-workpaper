@@ -3,7 +3,7 @@ import { aboutOf, compute, fillingSheet, newAddresses, toCsv } from "../src/engi
 import { writeOff } from "../src/engine/assets.ts";
 import { borrowingDeduction, loanYears, mergeTxns } from "../src/engine/loans.ts";
 import { RULES } from "../src/engine/rules.ts";
-import { incomeTax, lito, medicareLevy, rebateAdjustment, tierOf } from "../src/engine/tax.ts";
+import { helpRepayment, incomeTax, lito, medicareLevy, rebateAdjustment, tierOf } from "../src/engine/tax.ts";
 import { newPerson, newProperty, newWorkpaper, type Doc, type LoanSetup, type WorkItem, type Workpaper } from "../src/model.ts";
 import { readDocument } from "../src/parsers/index.ts";
 import { addressKey, auDate, cents, matchAddress, uncovered } from "../src/util.ts";
@@ -66,6 +66,12 @@ describe("tax", () => {
   });
   it("tapers the low income offset", () => {
     expect([37_500, 45_000, 66_667].map((x) => lito(x * 100) / 100)).toEqual([700, 325, 0]);
+  });
+  it("repays a study loan at 15 and 17 cents in the dollar, capped at 10% of repayment income", () => {
+    const of = (dollars: number, r = R26) => helpRepayment(dollars * 100, r);
+    expect([67_000, 67_001, 100_000, 125_000, 150_000, 179_285, 179_286, 200_000].map((d) => of(d))).toEqual([0, 15, 4_950_00, 8_700_00, 12_950_00, 17_928_45, 17_928_60, 20_000_00]);
+    // 2026-27: the ATO's table rounds the first band to $9,028; the Act gives $9,028.35.
+    expect([69_528, 129_717, 186_050, 186_051].map((d) => of(d, R27))).toEqual([0, 9_028_35, 18_604_96, 18_605_10]);
   });
   it("lifts the family tiers by $1,500 per child after the first", () => {
     expect(tierOf(202_000_00, true, 0, R26)).toBe(0);
@@ -366,6 +372,18 @@ describe("person", () => {
   it("works out a plain salary return", () => {
     const p = me(alone(() => {}));
     expect(p).toMatchObject({ taxable: 100_000_00, tax: 20_788_00, medicare: 2_000_00, withheld: 22_000_00, outcome: -788_00 });
+  });
+  it("takes the study loan repayment out of the refund, up to what is still owed", () => {
+    const plain = me(alone(() => {})).outcome;
+    const w = alone((x) => { x.persons[0].hasHelp = true; });
+    // $100,000 taxable plus $2,000 of fringe benefits: 15% of the $35,000 above $67,000.
+    expect(me(w)).toMatchObject({ help: 5_250_00, outcome: plain - 5_250_00 });
+    expect(keys(w, "check")).toContain("a:help");
+    w.persons[0].helpDebt = 1_200_00;
+    expect(me(w)).toMatchObject({ help: 1_200_00, outcome: plain - 1_200_00 });
+    expect(keys(w, "info")).toContain("a:help");
+    const low = alone((x) => { x.persons[0].hasHelp = true; }, [doc(f.incomeStatement({ gross: "60,000.00" }))]);
+    expect(me(low).help).toBe(0);
   });
   it("does not double up phone and internet with the fixed rate", () => {
     const w = alone((x) => { x.persons[0].work = [work({ kind: "wfh", hours: 1_000 }), work({ id: "p", kind: "phoneInternet", amount: 500_00 })]; });

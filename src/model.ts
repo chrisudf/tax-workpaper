@@ -124,6 +124,8 @@ export interface Person {
   /** undefined = not answered */
   hospitalAllYear?: boolean;
   hasAbnIncome?: boolean; hasHelp?: boolean; fullyRemote?: boolean;
+  /** What is still owed on the study loan. A repayment never exceeds it. */
+  helpDebt?: Cents;
   abn?: Abn;
   work: WorkItem[]; other: OtherItem[];
 }

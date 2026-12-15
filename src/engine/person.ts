@@ -4,7 +4,7 @@ import { computeAbn, smallBusinessOffset, type AbnResult } from "./abn.ts";
 import { OTHER, WORK } from "./categories.ts";
 import { docsOf, type Issue, type PropertyResult } from "./property.ts";
 import { fyOf, type YearRules } from "./rules.ts";
-import { incomeTax, lito, marginalRate, medicareLevy, MLS_RATE, rebateAdjustment, tierOf } from "./tax.ts";
+import { helpRepayment, incomeTax, lito, marginalRate, medicareLevy, MLS_RATE, rebateAdjustment, tierOf } from "./tax.ts";
 
 export interface PersonLine { section: "income" | "deduction" | "credit"; field: string; label: string; amount: Cents; status: Status; source: string }
 export interface PersonResult {
@@ -14,6 +14,8 @@ export interface PersonResult {
   taxable: Cents; tax: Cents; lito: Cents; medicare: Cents; mls: Cents; rebate: Cents | null; tier: number;
   credits: Cents; withheld: Cents; marginal: number;
   abn?: AbnResult; smallBusiness: Cents; instalments: Cents;
+  /** Compulsory study loan repayment, collected with the tax. */
+  help: Cents;
   /** Income tax and Medicare levy that the ABN income adds on top of everything else. */
   abnTax: Cents;
   /** Positive = refund, negative = to pay. */
@@ -68,7 +70,6 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
   } else if (!statements.length && !p.hasAbnIncome) issue("check", "nosalary", "没有工资收入", "有上班的话，请从 myGov → ATO → Employment → Income statements 保存 PDF 上传，或者手动填写。");
   else if (!statements.length) issue("info", "nosalary", "只有 ABN 收入，没有工资？", "今年也给别人打过工的话，请上传 Income statement，或者手动填写工资。没有就不用管。");
   if (p.ageBand !== "under65") issue("check", "sapto", "没有计算老年人抵免（SAPTO）", "65 岁以上、领或符合条件领 Age Pension 的人，可能有 SAPTO 和更高的 Medicare levy 门槛，实际要交的税会比这里少。");
-  if (p.hasHelp) issue("check", "help", "没有计算 HELP/HECS 还款", "myTax 会按还款收入自动算。租房亏损和 reportable fringe benefits 会加回去，实际结果会比这里差。");
 
   // --- Work expenses ------------------------------------------------------------------------------------------------
   const wfhHours = sum(p.work.filter((w) => w.kind === "wfh").map((w) => w.hours ?? 0));
@@ -178,12 +179,19 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
     if (spared && tier && uninsured) b.issue("info", "mlsspared", "本人不用交 Medicare levy surcharge", `家庭收入在第 ${tier} 档，但本人用来算附加税的收入是 ${money(b.surchargeIncome)}，不超过 ${money(r.medicareLower * 100)}，所以本人免交。前提是整个财年都有配偶；年中才结婚或分开的，这条不适用。`);
     if (mls) b.issue("check", "mls", `要交 Medicare levy surcharge ${money(mls)}`, `家里有人 ${uninsured} 天没有合格的医院险，第 ${tier} 档税率 ${MLS_RATE[tier] * 100}%。家庭里每个人都要有医院险才能免。`);
 
-    const outcome = b.withheld + instalments + b.franking + (rebate ?? 0) - (tax - offset - smallBusiness - fito + medicare + mls);
+    // Repayment income adds back the same things as income for surcharge purposes. No repayment is due when the Medicare
+    // levy is reduced (HESA s 154-1(2)); only the single person's reduction is known here.
+    const due = p.hasHelp && medicare >= Math.round(b.taxable * 0.02) ? helpRepayment(b.surchargeIncome, r) : 0;
+    const help = p.helpDebt ? Math.min(due, p.helpDebt) : due;
+    if (help) b.issue(p.helpDebt ? "info" : "check", "help", `学贷还款 ${money(help)} 已经算进结果`,
+      `还款收入是 ${money(b.surchargeIncome)}：应税收入加回投资亏损、reportable fringe benefits 和 super。${r.label} 从 ${money(r.help.min * 100)} 起还，${money(r.help.upper * 100)} 以内每 $1 还 15 分，以上 17 分，最多是还款收入的 10%。myTax 会自己算，不用填。${p.helpDebt ? "" : "没填欠款余额，所以没有按余额封顶：欠款比这个数少的话，只还到还清为止。请在基本情况里填余额。"}家庭收入低到 Medicare levy 有家庭减免的不用还，这里没有判断。`);
+    else if (p.hasHelp) b.issue("info", "help", "今年不用还学贷", `还款收入是 ${money(b.surchargeIncome)}。不用还的原因是没超过 ${money(r.help.min * 100)} 的起点，或者 Medicare levy 有低收入减免。`);
+    const outcome = b.withheld + instalments + b.franking + (rebate ?? 0) - (tax - offset - smallBusiness - fito + medicare + mls) - help;
     if (b.abn && !instalments && b.abn.turnover >= 4_000_00 && outcome <= -1_000_00)
       b.issue("info", "abn:instalments", "明年 ATO 可能要求按季度预缴税", "经营和投资收入到 $4,000、要补的税到 $1,000，ATO 会自动把你加进 PAYG instalments。现在就把每笔收款里的税单独存起来。");
     return {
       person: p, lines: b.lines, rentNet: b.rentNet, surchargeIncome: b.surchargeIncome, taxable: b.taxable, tax, lito: offset,
-      medicare, mls, rebate, tier, abn: b.abn, smallBusiness, instalments, abnTax, credits: fito + b.franking, withheld: b.withheld, marginal: marginalRate(b.taxable, r), outcome,
+      medicare, mls, rebate, tier, abn: b.abn, smallBusiness, instalments, help, abnTax, credits: fito + b.franking, withheld: b.withheld, marginal: marginalRate(b.taxable, r), outcome,
     };
   });
 

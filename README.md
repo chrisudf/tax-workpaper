@@ -13,7 +13,7 @@
 5. **对账**：缺哪期账单、哪里重复、贷款断档、转贷多借、旧欠款
 6. **结果**：每人退或补多少、myTax 填写表（CSV / 打印）、凭证包（zip）
 
-不支持：公司、信托、合伙、BAS 申报、有库存的生意、农业、网约车、一个人同时做几门独立的生意、逐笔资本利得、HELP 还款、卖房、年中换税务身份、家庭 Medicare levy 减免。遇到这些会明说，不会默默算错。
+不支持：公司、信托、合伙、BAS 申报、有库存的生意、农业、网约车、一个人同时做几门独立的生意、逐笔资本利得、卖房、年中换税务身份、家庭 Medicare levy 减免。遇到这些会明说，不会默默算错。
 
 能自动读的版式：ATO Income statement、Brisbane City Council、Urban Utilities、QBS 式 levy notice、PropertyMe 式年度汇总、流水式 owner statement、St.George / ANZ / 中国银行（澳洲）贷款、Allianz 续保通知、Koste 折旧报告、标准私保税单。其他版式手动填。
 
