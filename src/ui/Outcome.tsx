@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { fillingSheet, toCsv, type SheetRow } from "../engine/index.ts";
 import type { PersonResult } from "../engine/person.ts";
 import { SOURCES } from "../engine/rules.ts";
+import { nameOf } from "../model.ts";
 import { money, sum } from "../util.ts";
 import { download, evidenceZip } from "./files.ts";
 import { Ext, Tag } from "./fields.tsx";
@@ -54,7 +55,7 @@ function PersonCard({ p, label }: { p: PersonResult; label: string }) {
   ];
   return (
     <section className="card">
-      <h2>{p.person.name || "本人"} <small>{label}</small></h2>
+      <h2>{nameOf(p.person)} <small>{label}</small></h2>
       <p className={`big ${p.outcome < 0 ? "pay" : "refund"}`}>{p.outcome < 0 ? "要补" : "可退"} {money(Math.abs(p.outcome))}</p>
       <table><tbody>{rows.filter(([t, v]) => v || t === "应税收入").map(([t, v]) => <tr key={t} className={t === "应税收入" ? "total" : ""}><th scope="row">{t}</th><td className="r">{v === null ? "还算不了" : money(v)}</td></tr>)}</tbody></table>
       <p className="hint">估算，以 ATO 的 notice of assessment 为准。</p>

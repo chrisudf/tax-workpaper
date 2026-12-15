@@ -62,18 +62,20 @@ export function parseRates(pages: string[][]): RatesNotice {
 
 export function parseLevy(pages: string[][]): LevyNotice {
   const t = flat(pages);
-  const rows = [...t.matchAll(/^.*Fund.*? (\d{2}\/\d{2}\/\d{2}) to (\d{2}\/\d{2}\/\d{2}) \S+ [\d,.]+ [\d,.]+ ([\d,.]+)$/gm)];
+  const rows = [...t.matchAll(/^(.*(?:Fund|Levy).*?) (\d{2}\/\d{2}\/\d{2}) to (\d{2}\/\d{2}\/\d{2}) \S+ [\d,.]+ [\d,.]+ ([\d,.]+)$/gm)];
   if (!rows.length) throw new Error("找不到 levy 明细");
-  const levies = sum(rows.map((m) => cents(m[3])));
+  const isSpecial = (m: RegExpMatchArray) => /special/i.test(m[1]);
+  const levies = sum(rows.filter((m) => !isSpecial(m)).map((m) => cents(m[4])));
+  const special = sum(rows.filter(isSpecial).map((m) => cents(m[4])));
   const arrears = cents(maybe(t, /^ARREARS.* ([\d,.]+)$/m) ?? "0");
   const total = cents(need(t, /^Totals .* ([\d,.]+)$/m, "Totals"));
-  if (levies + arrears !== total) throw new Error("明细和 Totals 对不上");
+  if (levies + special + arrears !== total) throw new Error("明细和 Totals 对不上");
   return {
     kind: "levyNotice",
     scheme: need(t, /^(.+ CTS \d+)$/m, "物业方案名"),
     unit: maybe(t, /Unit No (\w+)/) ?? "",
-    period: { from: rows.map((m) => auDate(m[1])).sort()[0], to: rows.map((m) => auDate(m[2])).sort().at(-1)! },
-    levies, arrears, total,
+    period: { from: rows.map((m) => auDate(m[2])).sort()[0], to: rows.map((m) => auDate(m[3])).sort().at(-1)! },
+    levies, arrears, total, special,
   };
 }
 

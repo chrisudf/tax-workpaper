@@ -1,5 +1,5 @@
 import { loanKey, type Cents, type ISODate, type LoanSetup, type LoanStatement, type LoanTxn, type Period, type Workpaper } from "../model.ts";
-import { addDays, daysBetween, maxDate, minDate, sum, uncovered } from "../util.ts";
+import { addDays, addMonths, daysBetween, maxDate, minDate, sum, uncovered } from "../util.ts";
 import type { YearRules } from "./rules.ts";
 
 export interface LoanYear {
@@ -75,13 +75,13 @@ export function loanYears(wp: Workpaper, r: YearRules): LoanYear[] {
 
 /** Borrowing costs (s 25-25): over $100 is spread over 5 years or the loan term, and the rest is due when the loan is repaid. */
 export function borrowingDeduction(b: NonNullable<LoanSetup["borrowing"]>, closed: ISODate | undefined, year: Period): { amount: Cents; why: string } {
+  if (!b.start) return { amount: 0, why: "没填放款日期" };
   if (b.start > year.to) return { amount: 0, why: "贷款在本财年之后才开始" };
-  const left = b.total - b.claimed;
+  const left = Math.max(0, b.total - b.claimed);
   if (b.total <= 100_00) return b.start >= year.from ? { amount: left, why: "总额不超过 $100，当年全额抵扣" } : { amount: 0, why: "不超过 $100 的费用只能在发生当年抵扣" };
   if (closed && closed < year.from) return { amount: 0, why: "贷款在本财年之前已经还清" };
   if (closed && closed <= year.to) return { amount: left, why: "贷款在本财年还清，余额一次抵完" };
-  const [y, rest] = [+b.start.slice(0, 4), b.start.slice(4) === "-02-29" ? "-03-01" : b.start.slice(4)];
-  const end = addDays(`${y + Math.min(5, b.termYears)}${rest}`, -1);
+  const end = addDays(addMonths(b.start, Math.round(Math.min(5, b.termYears) * 12)), -1);
   const from = maxDate(b.start, year.from);
   if (end < from) return { amount: 0, why: "5 年分摊期已经结束" };
   const days = daysBetween(from, minDate(end, year.to)) + 1;

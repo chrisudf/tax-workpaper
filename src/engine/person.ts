@@ -1,4 +1,4 @@
-import type { Cents, Doc, Person, Status, Workpaper } from "../model.ts";
+import { nameOf, type Cents, type Doc, type Person, type Status, type Workpaper } from "../model.ts";
 import { daysBetween, maxDate, money, showDate, sum } from "../util.ts";
 import { OTHER, WORK } from "./categories.ts";
 import { docsOf, type Issue, type PropertyResult } from "./property.ts";
@@ -27,7 +27,7 @@ export function personOf(doc: Doc, persons: Person[]): Person | undefined {
 /** Everything about one person that does not depend on the spouse. */
 function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules, issues: Issue[]) {
   const lines: PersonLine[] = [];
-  const who = p.name || "未命名";
+  const who = nameOf(p);
   const issue = (level: Issue["level"], key: string, title: string, detail: string) =>
     issues.push({ key: `${p.id}:${key}`, level, title: `${who}：${title}`, detail, personId: p.id });
   const put = (section: PersonLine["section"], field: string, label: string, amount: Cents, status: Status, source: string) => {
@@ -36,11 +36,17 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
 
   // --- Salary ------------------------------------------------------------------------------------------------------
   const mine = wp.docs.filter((d) => personOf(d, wp.persons)?.id === p.id);
-  const seen = new Set<string>();
-  const statements = docsOf(mine, "incomeStatement").filter((d) => {
-    const k = JSON.stringify(d.parsed);
-    return fyOf(d.parsed.period.to) === r.fy && !seen.has(k) && seen.add(k);
-  });
+  // The same statement is often saved twice: before and after the employer finalises it. Keep the final one.
+  const statements: ReturnType<typeof docsOf<"incomeStatement">> = [];
+  const found = docsOf(mine, "incomeStatement").filter((d) => fyOf(d.parsed.period.to) === r.fy)
+    .sort((a, b) => +b.parsed.ready - +a.parsed.ready || b.parsed.period.to.localeCompare(a.parsed.period.to) || b.parsed.gross - a.parsed.gross);
+  for (const d of found) {
+    const x = d.parsed;
+    const kept = statements.find(({ parsed: k }) => k.payer === x.payer && k.period.from <= x.period.to && x.period.from <= k.period.to);
+    if (!kept) statements.push(d);
+    else if (JSON.stringify(kept.parsed) !== JSON.stringify(x))
+      issue("check", `salarydup:${d.id}`, `${x.payer} 有两份收入证明`, `期间重叠，只用了 ${kept.name}（${money(kept.parsed.gross)}），${d.name}（${money(x.gross)}）没有计入。如果真是两份不同的工资，把这份填进“其他应税收入”。`);
+  }
   let [gross, withheld, rfb, resc] = [0, 0, 0, 0];
   for (const d of statements) {
     const s = d.parsed;
@@ -58,6 +64,7 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
   } else if (!statements.length) issue("check", "nosalary", "没有工资收入", "有上班的话，请从 myGov → ATO → Employment → Income statements 保存 PDF 上传，或者手动填写。");
   if (p.hasAbnIncome)
     issue("fix", "abn", "有 ABN / contractor 收入，V0 还不能算", "需要先判断是不是 PSI（个人劳务收入），再填经营收支表。现在的结果不包含这部分，不能直接拿去申报。");
+  if (p.ageBand !== "under65") issue("check", "sapto", "没有计算老年人抵免（SAPTO）", "65 岁以上、领或符合条件领 Age Pension 的人，可能有 SAPTO 和更高的 Medicare levy 门槛，实际要交的税会比这里少。");
   if (p.hasHelp) issue("check", "help", "没有计算 HELP/HECS 还款", "myTax 会按还款收入自动算。租房亏损和 reportable fringe benefits 会加回去，实际结果会比这里差。");
 
   // --- Work expenses ------------------------------------------------------------------------------------------------
@@ -114,7 +121,9 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
   const of = (section: PersonLine["section"]) => sum(lines.filter((l) => l.section === section).map((l) => l.amount));
   const taxable = Math.max(0, Math.floor((of("income") + rentNet - of("deduction")) / 100) * 100);
   if (of("income") + rentNet - of("deduction") < 0) issue("fix", "loss", "应税收入是负数", "亏损结转到以后年度，V0 没有处理。");
-  const surchargeIncome = taxable + rfb + Math.max(0, -rentNet) + other("superDeduction") + resc;
+  // Net losses on shares and on rentals are both added back, each on its own.
+  const shareLoss = Math.max(0, other("debtDeductions") - other("dividendsUnfranked") - other("dividendsFranked") - other("frankingCredits") - other("foreignIncome"));
+  const surchargeIncome = taxable + rfb + Math.max(0, -rentNet) + shareLoss + other("superDeduction") + resc;
   return { person: p, who, lines, mine, gross, withheld, rfb, rentNet, taxable, surchargeIncome, franking: other("frankingCredits"), fito: Math.min(other("foreignTax"), 1_000_00), issue };
 }
 
@@ -123,16 +132,22 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
   const bases = wp.persons.map((p) => base(wp, p, rentals, r, issues));
   const family = wp.persons.length > 1 || wp.dependants > 0;
   const tier = tierOf(sum(bases.map((b) => b.surchargeIncome)), family, wp.dependants, r);
-  const results = bases.map((b): PersonResult => {
+  const cover = bases.map((b) => {
+    const seen = new Set<string>();
+    const health = docsOf(b.mine, "healthStatement").filter((d) => d.parsed.fy === r.fy && !seen.has(JSON.stringify(d.parsed)) && seen.add(JSON.stringify(d.parsed)));
+    const days = health.length ? Math.min(365, sum(health.map((d) => d.parsed.hospitalDays))) : b.person.hospitalAllYear === undefined ? undefined : b.person.hospitalAllYear ? 365 : 0;
+    return { health, days };
+  });
+  // The surcharge is only avoided on days when the whole family is covered, so one gap counts for both.
+  const uninsured = 365 - Math.min(365, ...cover.flatMap((c) => c.days ?? []));
+  const results = bases.map((b, i): PersonResult => {
     const p = b.person;
     const tax = incomeTax(b.taxable, r);
     const offset = Math.min(lito(b.taxable), tax);
     const fito = Math.min(b.fito, tax - offset);
     const medicare = medicareLevy(b.taxable, r);
 
-    const seen = new Set<string>();
-    const health = docsOf(b.mine, "healthStatement").filter((d) => d.parsed.fy === r.fy && !seen.has(JSON.stringify(d.parsed)) && seen.add(JSON.stringify(d.parsed)));
-    const days = health.length ? Math.min(365, sum(health.map((d) => d.parsed.hospitalDays))) : p.hospitalAllYear ? 365 : 0;
+    const { health } = cover[i];
     let rebate: Cents | null = 0;
     for (const d of health) {
       const x = rebateAdjustment(d.parsed, p.ageBand, tier, r);
@@ -141,9 +156,8 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
     if (rebate === null) b.issue("check", "rebate", "私保 rebate 还算不了", `${r.label} 4 月 1 日后的比例还没公布。`);
     else if (rebate < 0) b.issue("info", "rebate", `私保 rebate 要退回 ${money(-rebate)}`, `家庭收入在第 ${tier} 档，保险公司平时按更低的档位减了保费。想避免下一年再补，可以让保险公司调高档位。`);
     if (!health.length && p.hospitalAllYear === undefined) b.issue("check", "health", "没说有没有私人医院险", "请上传 Private Health Insurance Statement，或者在基本情况里回答。收入超过门槛又没有医院险，要多交 1%–1.5%。");
-    const uninsured = !health.length && p.hospitalAllYear === undefined ? 0 : 365 - days;
     const mls = Math.round(((b.taxable + b.rfb) * MLS_RATE[tier] * uninsured) / 365);
-    if (mls) b.issue("check", "mls", `要交 Medicare levy surcharge ${money(mls)}`, `${uninsured} 天没有合格的医院险，第 ${tier} 档税率 ${MLS_RATE[tier] * 100}%。家庭里每个人都要有医院险才能免。`);
+    if (mls) b.issue("check", "mls", `要交 Medicare levy surcharge ${money(mls)}`, `家里有人 ${uninsured} 天没有合格的医院险，第 ${tier} 档税率 ${MLS_RATE[tier] * 100}%。家庭里每个人都要有医院险才能免。`);
 
     const outcome = b.withheld + b.franking + (rebate ?? 0) - (tax - offset - fito + medicare + mls);
     return {

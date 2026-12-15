@@ -20,7 +20,7 @@ const doc = (pages: string[][], extra: Partial<Doc> = {}): Doc => {
 function paper(docs: Doc[], edit: (w: Workpaper) => void = () => {}): Workpaper {
   const w = newWorkpaper();
   w.persons = [newPerson("a", "Alex Sample"), newPerson("b", "Blair Sample")];
-  w.properties = [{ ...newProperty("h", w.persons), name: "Wattle", address: "12 Wattle Street, Sampleville QLD 4000", availableFrom: "2024-01-01" }];
+  w.properties = [{ ...newProperty("h", w.persons), name: "Wattle", address: "12 Wattle Street, Sampleville QLD 4000", availableFrom: "2024-01-01", shares: { a: 50, b: 50 } }];
   w.docs = docs;
   edit(w);
   return w;
@@ -110,6 +110,15 @@ describe("loans", () => {
     expect(borrowingDeduction({ ...b, total: 90_00 }, undefined, R26.period).amount).toBe(0);
     expect(borrowingDeduction({ ...b, total: 90_00, start: "2025-08-01" }, undefined, R26.period).amount).toBe(90_00);
   });
+  it("survives borrowing costs without a date or with part of a year in the term", () => {
+    const b = { total: 2_000_00, start: "", termYears: 30, claimed: 0 };
+    const w = paper([doc(f.boc())], (x) => { x.loans = { "Bank of China 100000000000001": { purpose: "property", propertyId: "h", deductiblePct: 100, borrowing: b } }; });
+    expect(total(w, "borrowing")).toBe(0);
+    expect(keys(w, "fix").some((k) => k.startsWith("h:borrowingdate"))).toBe(true);
+    expect(borrowingDeduction({ ...b, start: "2025-07-01", termYears: 0.5 }, undefined, R26.period).amount).toBe(2_000_00);
+    expect(borrowingDeduction({ ...b, start: "2024-02-29", termYears: 2.5 }, undefined, R26.period).amount).toBeGreaterThan(0);
+    expect(borrowingDeduction({ ...b, start: "2025-07-01", claimed: 9_000_00 }, undefined, R26.period).amount).toBe(0);
+  });
   it("counts nothing until the purpose is known, and flags refinancing for more than the old loan", () => {
     const old = doc(f.stGeorge);
     const next = doc(f.boc({ from: "20251120", to: "20260630", rows: ["251121 251121 0017 -350,000.00 0.00 0.00 -350,000.00", "251221 251221 0066 0.00 -1,500.00 0.00 -350,000.00"] }));
@@ -136,6 +145,11 @@ describe("property", () => {
     const lines = compute(w).properties[0].lines;
     expect(lines.map((l) => [l.amount, l.status])).toEqual([[500_00, "verified"], [500_00, "verified"], [20_00, "review"]]);
     expect(keys(w, "fix")).toContain("h:gap:councilRates");
+  });
+  it("does not call an older balance a late fee when the quarter in between is missing", () => {
+    const w = paper([doc(f.rates()), doc(f.rates({ period: "1 Jan 2026 - 31 Mar 2026", issued: "2 Jan 2026", opening: "560.00", net: "1,060.00" }))]);
+    expect(total(w, "councilRates")).toBe(1_000_00);
+    expect(keys(w, "check").some((k) => k.startsWith("h:arrears"))).toBe(true);
   });
   it("counts one bill once even when it comes as two files", () => {
     const w = paper([doc(f.rates()), doc(f.rates())]);
@@ -170,8 +184,23 @@ describe("property", () => {
     expect(total(paper([doc(f.insurance())]), "insurance")).toBe(1_100_00);
     expect(total(paper([doc(f.insurance("5 August 2025"))]), "insurance")).toBe(1_200_00);
   });
+  it("claims one insurance premium when two notices show the same payment", () => {
+    const w = paper([doc(f.insurance()), doc(f.insurance("5 August 2025"))]);
+    expect(total(w, "insurance")).toBe(1_200_00);
+    expect(keys(w, "check").some((k) => k.startsWith("h:insurancedup"))).toBe(true);
+  });
+  it("keeps a special levy out until someone decides", () => {
+    const w = paper([doc(f.levy(true))], (x) => { Object.assign(x.properties[0], { address: "7/12 Wattle St", strata: true }); });
+    expect(total(w, "bodyCorporate")).toBe(700_00);
+    expect(keys(w, "check").some((k) => k.startsWith("h:special"))).toBe(true);
+  });
+  it("asks a couple for the ownership instead of assuming half each", () => {
+    const w = paper([], (x) => { x.properties = [newProperty("h", x.persons)]; });
+    expect(w.properties[0].shares).toEqual({ a: 0, b: 0 });
+    expect(keys(w, "fix")).toContain("h:shares");
+  });
   it("uses the chosen depreciation method and leaves old levy arrears out", () => {
-    const w = paper([doc(f.depreciation), doc(f.levy)], (x) => { Object.assign(x.properties[0], { address: "7/12 Wattle St", strata: true }); });
+    const w = paper([doc(f.depreciation), doc(f.levy())], (x) => { Object.assign(x.properties[0], { address: "7/12 Wattle St", strata: true }); });
     expect(total(w, "declineInValue")).toBe(1_000_00);
     expect(total(w, "capitalWorks")).toBe(3_000_00);
     expect(total(w, "bodyCorporate")).toBe(700_00);
@@ -193,7 +222,7 @@ describe("property", () => {
 
 describe("person", () => {
   const work = (w: Partial<WorkItem>): WorkItem => ({ id: "w", kind: "other", note: "", amount: 0, workPct: 100, ...w });
-  const alone = (edit: (w: Workpaper) => void, docs = [doc(f.incomeStatement)]) => paper(docs, (w) => { w.persons = [newPerson("a", "SAMPLE Alex")]; w.properties = []; edit(w); });
+  const alone = (edit: (w: Workpaper) => void, docs = [doc(f.incomeStatement())]) => paper(docs, (w) => { w.persons = [newPerson("a", "SAMPLE Alex")]; w.properties = []; edit(w); });
   const me = (w: Workpaper) => compute(w).persons[0];
 
   it("works out a plain salary return", () => {
@@ -230,6 +259,27 @@ describe("person", () => {
       x.properties = [{ ...newProperty("h", x.persons), address: "1 Test St", manual: [{ id: "m", category: "interest", amount: 10_000_00, status: "estimate", note: "" }] }];
     });
     expect(me(w)).toMatchObject({ taxable: 85_000_00, surchargeIncome: 102_000_00, tier: 1, mls: Math.round(87_000_00 * 0.01) });
+  });
+  it("charges both spouses the surcharge when one has no hospital cover", () => {
+    const w = paper([], (x) => {
+      x.properties = [];
+      x.persons.forEach((p, i) => { p.manualSalary = { gross: 170_000_00, withheld: 0, rfb: 0, resc: 0 }; p.hospitalAllYear = i === 0; });
+    });
+    expect(compute(w).persons.map((p) => p.mls)).toEqual([2_550_00, 2_550_00]);
+  });
+  it("keeps the final income statement when an early copy is uploaded too", () => {
+    const w = alone(() => {}, [doc(f.incomeStatement({ ready: false, gross: "99,800.00" })), doc(f.incomeStatement())]);
+    expect(me(w).taxable).toBe(100_000_00);
+    expect(keys(w, "check").some((k) => k.startsWith("a:salarydup"))).toBe(true);
+    expect(keys(w, "fix").some((k) => k.startsWith("a:ready"))).toBe(false);
+  });
+  it("adds back a loss on shares for the surcharge, and warns people over 65 about SAPTO", () => {
+    const w = alone((x) => {
+      x.persons[0].ageBand = "70plus";
+      x.persons[0].other = [{ id: "d", kind: "debtDeductions", note: "", amount: 3_000_00, status: "estimate" }, { id: "v", kind: "dividendsUnfranked", note: "", amount: 1_000_00, status: "estimate" }];
+    });
+    expect(me(w)).toMatchObject({ taxable: 98_000_00, surchargeIncome: 102_000_00, tier: 1 });
+    expect(keys(w, "check")).toContain("a:sapto");
   });
   it("leaves a statement out until its owner is known", () => {
     const w = alone((x) => { x.persons[0].name = "Casey"; });

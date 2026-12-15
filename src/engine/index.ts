@@ -1,4 +1,4 @@
-import type { Cents, Doc, Status, Workpaper } from "../model.ts";
+import { nameOf, type Cents, type Doc, type Status, type Workpaper } from "../model.ts";
 import { addressKey, matchAddress, money, showDate } from "../util.ts";
 import { RENTAL, RENTAL_ORDER } from "./categories.ts";
 import { loanYears, type LoanYear } from "./loans.ts";
@@ -70,7 +70,7 @@ const dollars = (c: Cents) => (c / 100).toFixed(2);
 export function fillingSheet(r: Result): SheetRow[] {
   const rows: SheetRow[] = [];
   for (const p of r.persons) {
-    const who = p.person.name || "未命名";
+    const who = nameOf(p.person);
     for (const l of p.lines.filter((x) => x.section !== "deduction")) rows.push({ section: `${who} · 收入和抵免`, field: l.field, label: l.label, value: dollars(l.amount), status: l.status, source: l.source });
     for (const x of r.properties) {
       const q = x.property;

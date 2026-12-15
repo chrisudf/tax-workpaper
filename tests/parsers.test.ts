@@ -12,10 +12,10 @@ describe("readDocument", () => {
   it("masks the tax file number, whatever the spacing", () => {
     expect(maskTfn("TFN 123 456 789")).toBe("TFN *** *** ***");
     expect(maskTfn("Tax file number: 123456789")).not.toMatch(/\d/);
-    expect(JSON.stringify(read(f.incomeStatement))).not.toContain("456");
+    expect(JSON.stringify(read(f.incomeStatement()))).not.toContain("456");
   });
   it("reads an income statement", () => {
-    expect(read(f.incomeStatement)).toMatchObject({ payer: "EXAMPLE PTY LTD", name: "Alex Sample", ready: true, gross: 100_000_00, withheld: 22_000_00, rfb: 2_000_00, resc: 0 });
+    expect(read(f.incomeStatement())).toMatchObject({ payer: "EXAMPLE PTY LTD", name: "Alex Sample", ready: true, gross: 100_000_00, withheld: 22_000_00, rfb: 2_000_00, resc: 0 });
   });
   it("reads a rates notice and refuses one whose charges do not add up", () => {
     expect(read(f.rates())).toMatchObject({ address: "12 WATTLE ST", period: { from: "2025-07-01", to: "2025-09-30" }, opening: 0, net: 500_00 });
@@ -23,7 +23,8 @@ describe("readDocument", () => {
     expect(readDocument(f.rates({ net: "900.00" })).problem).toContain("对不上");
   });
   it("keeps body corporate arrears apart from this quarter's levies", () => {
-    expect(read(f.levy)).toMatchObject({ unit: "7", levies: 700_00, arrears: 650_00, total: 1_350_00 });
+    expect(read(f.levy())).toMatchObject({ unit: "7", levies: 700_00, arrears: 650_00, special: 0, total: 1_350_00 });
+    expect(read(f.levy(true))).toMatchObject({ levies: 700_00, special: 3_000_00, total: 4_350_00 });
   });
   it("reads water, insurance and health statements", () => {
     expect(read(f.water)).toMatchObject({ address: "12 WATTLE STREET SAMPLEVILLE 4000", issued: "2025-10-10", current: 300_00 });

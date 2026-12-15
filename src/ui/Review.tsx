@@ -3,7 +3,7 @@ import { emptySetup, type LoanYear } from "../engine/loans.ts";
 import { personOf } from "../engine/person.ts";
 import { propertyOf, type Line, type PropertyResult } from "../engine/property.ts";
 import { SOURCES } from "../engine/rules.ts";
-import { newProperty, type AssetChoice, type LoanSetup, type Property, type RentalCategory, type Status } from "../model.ts";
+import { nameOf, newProperty, type AssetChoice, type LoanSetup, type Property, type RentalCategory, type Status } from "../model.ts";
 import { money, showPeriod, sum } from "../util.ts";
 import { Check, DateInput, Ext, Field, Money, Num, Select, Tag } from "./fields.tsx";
 import { KIND } from "./Upload.tsx";
@@ -24,7 +24,7 @@ export function Review({ wp, r, edit }: StepProps) {
           <h2>这些文件属于谁</h2>
           {loose.map((d) => {
             const personal = d.parsed!.kind === "incomeStatement" || d.parsed!.kind === "healthStatement";
-            const opts = (personal ? wp.persons : wp.properties).map((x): [string, string] => [x.id, x.name || "未命名"]);
+            const opts = personal ? wp.persons.map((x): [string, string] => [x.id, nameOf(x)]) : wp.properties.map((x): [string, string] => [x.id, x.name || "未命名"]);
             return (
               <div className="row" key={d.id}>
                 <span>{KIND[d.parsed!.kind]} · {d.name}</span>
@@ -38,7 +38,7 @@ export function Review({ wp, r, edit }: StepProps) {
 
       {wp.persons.map((p, i) => r.persons[i].lines.some((l) => l.source !== "手动填写" && l.field.startsWith("Salary")) ? null : (
         <section className="card" key={p.id}>
-          <h2>{p.name || "本人"}的工资</h2>
+          <h2>{nameOf(p)}的工资</h2>
           <p className="hint">没有能读的收入证明。照着 myGov 里的 Income statement 填，多个雇主就填合计。</p>
           <div className="grid">
             {([["gross", "Total gross amount"], ["withheld", "PAYGW amount（已扣税）"], ["rfb", "Reportable fringe benefits"], ["resc", "Reportable employer super"]] as const).map(([k, t]) => (
@@ -85,7 +85,7 @@ function Loan({ l, wp, edit }: { l: LoanYear } & Pick<StepProps, "wp" | "edit">)
           {!s.borrowingNone && <>
             <Field label="借款费用总额">{(id) => <Money id={id} value={b?.total} onChange={(v) => (v ? setB({ total: v }) : set((x) => { delete x.borrowing; }))} />}</Field>
             {b && <>
-              <Field label="放款日期">{(id) => <DateInput id={id} value={b.start} onChange={(v) => v && setB({ start: v })} />}</Field>
+              <Field label="放款日期">{(id) => <DateInput id={id} value={b.start || undefined} onChange={(v) => setB({ start: v ?? "" })} />}</Field>
               <Field label="贷款年限">{(id) => <Num id={id} value={b.termYears} max={40} suffix="年" onChange={(v) => setB({ termYears: v || 30 })} />}</Field>
               <Field label="以前年度已经抵过" hint="看去年税表的 Borrowing expenses">{(id) => <Money id={id} value={b.claimed} onChange={(v) => setB({ claimed: Math.min(v, b.total) })} />}</Field>
             </>}
@@ -116,7 +116,7 @@ function PropertyCard({ p, wp, set, edit, label }: { p: PropertyResult; set: (f:
         <Field label="首次可出租的日期" hint="招租广告挂出来就算">{(id) => <DateInput id={id} value={q.availableFrom} onChange={(v) => set((x) => { x.availableFrom = v; })} />}</Field>
         <Field label="停止出租的日期" hint="还在出租就空着">{(id) => <DateInput id={id} value={q.availableTo} onChange={(v) => set((x) => { x.availableTo = v; })} />}</Field>
         <Field label={`${label} 出租了几周`}>{(id) => <Num id={id} value={q.weeksRented} max={53} suffix="周" onChange={(v) => set((x) => { x.weeksRented = v; })} />}</Field>
-        {wp.persons.map((x) => <Field key={x.id} label={`${x.name || "本人"}的产权比例`}>{(id) => <Num id={id} value={q.shares[x.id] ?? 0} max={100} suffix="%" onChange={(v) => set((y) => { y.shares[x.id] = v ?? 0; })} />}</Field>)}
+        {wp.persons.map((x) => <Field key={x.id} label={`${nameOf(x)}的产权比例`}>{(id) => <Num id={id} value={q.shares[x.id] ?? 0} max={100} suffix="%" onChange={(v) => set((y) => { y.shares[x.id] = v ?? 0; })} />}</Field>)}
         <Field label="折旧方法" hint="第一年选定后不能换">{(id) => <Select id={id} value={q.depreciationMethod} onChange={(v) => set((x) => { x.depreciationMethod = v; })} options={[["DV", "余额递减法（Diminishing value）"], ["PC", "直线法（Prime cost）"]]} />}</Field>
       </div>
       <Check checked={q.strata} onChange={(v) => set((x) => { x.strata = v; })}>公寓或联排，要交物业费（body corporate）</Check>

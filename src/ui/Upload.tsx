@@ -57,9 +57,11 @@ export function Upload({ wp, edit, files }: StepProps) {
     const known = new Set(wp.docs.map((d) => d.hash));
     const fresh: Doc[] = [];
     const again: string[] = [];
+    const failed: string[] = [];
     for (const [i, file] of all.entries()) {
       setBusy(`正在读 ${i + 1} / ${all.length}：${file.name}`);
-      const doc = await readFile(file);
+      const doc = await readFile(file).catch(() => null);
+      if (!doc) { failed.push(file.name); continue; }
       files.set(doc.hash, file);
       if (known.has(doc.hash)) again.push(file.name);
       else { known.add(doc.hash); fresh.push(doc); }
@@ -70,7 +72,8 @@ export function Upload({ wp, edit, files }: StepProps) {
       for (const a of newAddresses(d).filter((x) => x.agent)) addProperty(d, a.address);
     });
     setBusy("");
-    setNote([fresh.length ? `读了 ${fresh.length} 个文件。` : "", again.length ? `${again.length} 个和已有文件内容完全相同，没有重复加：${again.join("、")}` : ""].join(""));
+    setNote([fresh.length ? `读了 ${fresh.length} 个文件。` : "", again.length ? `${again.length} 个和已有文件内容完全相同，没有重复加：${again.join("、")}。` : "",
+      failed.length ? `${failed.join("、")} 读不了。如果是文件夹，请打开它，全选里面的文件再拖进来。` : ""].join(""));
   };
 
   const count = (k: Kind) => wp.docs.filter((d) => d.parsed?.kind === k).length;

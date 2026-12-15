@@ -23,6 +23,8 @@ export interface RatesNotice {
 }
 export interface LevyNotice {
   kind: "levyNotice"; scheme: string; unit: string; period: Period; levies: Cents; arrears: Cents; total: Cents;
+  /** One-off levies, kept apart because capital ones are not deductible at once. */
+  special: Cents;
 }
 export interface WaterBill {
   kind: "waterBill"; address: string; period: Period; issued: ISODate; current: Cents; total: Cents;
@@ -118,9 +120,12 @@ export interface Workpaper {
 }
 
 export const newPerson = (id: string, name: string): Person => ({ id, name, ageBand: "under65", work: [], other: [] });
+/** What to call someone who has not typed a name yet. */
+export const nameOf = (p: Person) => p.name || (p.id === "p2" ? "配偶" : "本人");
 export const newProperty = (id: string, persons: Person[]): Property => ({
   id, name: "", address: "", strata: false, depreciationMethod: "DV", manual: [], assetChoices: {},
-  shares: Object.fromEntries(persons.map((p) => [p.id, 100 / persons.length])),
+  // Who owns what is on the title. With two people there is no safe guess, so it starts empty and must be filled in.
+  shares: Object.fromEntries(persons.map((p) => [p.id, persons.length === 1 ? 100 : 0])),
 });
 export const newWorkpaper = (): Workpaper => ({
   version: 1, fy: 2026, dependants: 0, persons: [newPerson("p1", "")], properties: [], docs: [], loans: {}, settled: {},

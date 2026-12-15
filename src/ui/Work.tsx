@@ -1,6 +1,6 @@
 import { OTHER, WORK } from "../engine/categories.ts";
 import { SOURCES } from "../engine/rules.ts";
-import type { OtherKind, Person, WorkItem } from "../model.ts";
+import { nameOf, type OtherKind, type Person, type WorkItem } from "../model.ts";
 import { money } from "../util.ts";
 import { DateInput, Ext, Field, Money, Num, Select } from "./fields.tsx";
 import type { StepProps } from "./App.tsx";
@@ -35,7 +35,7 @@ function PersonWork({ p, i, rate, edit, taxable, marginal }: { p: Person; i: num
   const set = (f: (x: Person) => void) => edit((d) => f(d.persons[i]));
   return (
     <section className="card">
-      <div className="row head"><h2>{p.name || "本人"}</h2><p className="hint">应税收入 {money(taxable)}，每多抵 $100 约省 ${(100 * (marginal + (taxable ? 0.02 : 0))).toFixed(0)}</p></div>
+      <div className="row head"><h2>{nameOf(p)}</h2><p className="hint">应税收入 {money(taxable)}，每多抵 $100 约省 ${(100 * (marginal + (taxable ? 0.02 : 0))).toFixed(0)}</p></div>
       <h3>工作支出</h3>
       {p.work.map((w, j) => {
         const up = (patch: Partial<WorkItem>) => set((x) => { Object.assign(x.work[j], patch); });

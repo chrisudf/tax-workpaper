@@ -1,7 +1,7 @@
 /** Invented people, addresses, accounts and amounts, in the line layout pdf.js produces from the real documents. */
-export const incomeStatement = [[
+export const incomeStatement = (o: { ready?: boolean; gross?: string } = {}) => [[
   "Income statements", "Name Alex Sample", "TFN 123 456 789", "EXAMPLE PTY LTD (Financial year 2025-26)", "Employer ABN 11 111 111 111",
-  "Status Tax ready", "Period 01/07/2025 - 30/06/2026", "Total gross amount $100,000.00", "PAYGW amount $22,000.00",
+  o.ready === false ? "Status Year to date" : "Status Tax ready", "Period 01/07/2025 - 30/06/2026", `Total gross amount $${o.gross ?? "100,000.00"}`, "PAYGW amount $22,000.00",
   "Reportable fringe benefits - Taxable employer $2,000.00", "Reportable Employer Super Contribution $0.00",
 ]];
 export const rates = (o: { period?: string; issued?: string; opening?: string; council?: string; net?: string; bill?: string; address?: string } = {}) => [[
@@ -9,10 +9,11 @@ export const rates = (o: { period?: string; issued?: string; opening?: string; c
   `Opening Balance ${o.opening ?? "0.00"}`, `Brisbane City Council Rates & Charges ${o.council ?? "450.00"}`, "State Government Charges 50.00",
   `Nett Amount Payable ${o.net ?? "500.00"}`,
 ], ["Property Location 12 WATTLE ST", `Period: ${o.period ?? "1 Jul 2025 - 30 Sep 2025"}`]];
-export const levy = [[
+export const levy = (special = false) => [[
   "NOTICE OF CONTRIBUTIONS", "EXAMPLE GARDENS CTS 12345", "Lot No 7 Unit No 7",
   "Admin Fund - General 01/07/25 to 30/09/25 01/07/2025 600.00 0.00 600.00", "Sink. Fund - General 01/07/25 to 30/09/25 01/07/2025 100.00 0.00 100.00",
-  "ARREARS - PAYABLE NOW 650.00 0.00 650.00", "Totals (Levies include GST) 1,350.00 0.00 1,350.00",
+  ...(special ? ["Special Levy - Roof 01/07/25 to 30/09/25 01/07/2025 3,000.00 0.00 3,000.00"] : []),
+  "ARREARS - PAYABLE NOW 650.00 0.00 650.00", `Totals (Levies include GST) ${special ? "4,350.00 0.00 4,350.00" : "1,350.00 0.00 1,350.00"}`,
 ]];
 export const water = [[
   "Urban Utilities", "Date issued 10/10/2025", "Property Location: 12 WATTLE STREET", "SAMPLEVILLE 4000", "Total due $300.00",

@@ -1,5 +1,5 @@
 import type { AgentStatement, AssetChoice, Cents, Doc, Parsed, Period, Property, RentalCategory, Status, Workpaper } from "../model.ts";
-import { addressKey, daysBetween, matchAddress, maxDate, minDate, money, showDate, showPeriod, sum, uncovered } from "../util.ts";
+import { addDays, addressKey, daysBetween, matchAddress, maxDate, minDate, money, showDate, showPeriod, sum, uncovered } from "../util.ts";
 import { RENTAL } from "./categories.ts";
 import { borrowingDeduction, type LoanYear } from "./loans.ts";
 import type { YearRules } from "./rules.ts";
@@ -121,9 +121,9 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
   for (const d of rates.kept) {
     // Arrears carried over: anything above the earlier notice is interest or a lost early-payment discount.
     if (d.parsed.opening <= 0) continue;
-    const prev = allRates.filter((x) => x.parsed.period.to < d.parsed.period.from).sort((a, b) => b.parsed.period.to.localeCompare(a.parsed.period.to))[0];
+    const prev = allRates.find((x) => addDays(x.parsed.period.to, 1) === d.parsed.period.from);
     const extra = prev ? d.parsed.opening - prev.parsed.net : 0;
-    if (extra > 0 && extra < prev.parsed.net && !agentPaid("councilRates")) {
+    if (prev && extra > 0 && extra < prev.parsed.net && !agentPaid("councilRates")) {
       add("councilRates", `逾期多收的部分 ${showPeriod(prev.parsed.period)}`, extra, "review", `${d.name}（上期结转 ${money(d.parsed.opening)}，上期账单 ${money(prev.parsed.net)}）`);
       issue("check", `late:${d.id}`, `市政费逾期多付了 ${money(extra)}`, "这是逾期利息或失去的早付折扣，已经单列计入。如果其中有罚款性质的费用，不能抵扣。");
     } else if (!prev) issue("check", `arrears:${d.id}`, `市政费账单里有上期欠款 ${money(d.parsed.opening)}`, `${d.name} 的欠款没有计入。请找到欠款那一期的账单，确认属于哪个财年、报没报过。`);
@@ -134,6 +134,9 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
   const levies = unique(docsOf(docs, "levyNotice").filter((d) => d.parsed.period.from >= year.from && d.parsed.period.from <= year.to), (d) => `${d.parsed.period.from}|${d.parsed.levies}`);
   for (const d of levies.dropped) issue("info", `dup:${d.id}`, "物业费账单重复", `${d.name} 和另一份是同一期（${showPeriod(d.parsed.period)}），只算一次。`);
   addBills("bodyCorporate", levies.kept.map((d) => ({ label: `物业费 ${showPeriod(d.parsed.period)}`, amount: d.parsed.levies, status: "verified" as const, source: d.name })));
+  for (const d of levies.kept)
+    if (d.parsed.special)
+      issue("check", `special:${d.id}`, `特别征收 ${money(d.parsed.special)} 没有计入`, `${d.name} 里有 special levy。用于翻新、改造这类资本项目的不能当年抵扣，完工后可能按每年 2.5% 抵。用于日常维修的，填进手动行。`);
   for (const d of levies.kept)
     if (d.parsed.arrears > 0)
       issue("check", `levyarrears:${d.id}`, `物业费账单里有旧欠款 ${money(d.parsed.arrears)}`, `${d.name} 的欠款属于 ${showDate(d.parsed.period.from)} 之前，没有计入本财年。请确认那一期当年报过没有，漏报的要改那一年的税表。`);
@@ -153,7 +156,10 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
   addBills("water", water.kept.map((d) => ({ label: `水费 ${showPeriod(d.parsed.period)}`, amount: d.parsed.current, status: "verified" as const, source: d.name })));
 
   // --- Insurance --------------------------------------------------------------------------------------------------
-  const policies = unique(docsOf(docs, "insuranceNotice").filter((d) => d.parsed.issued >= year.from && d.parsed.issued <= year.to), (d) => `${d.parsed.issued}|${d.parsed.annual}`).kept;
+  // Two notices in one year usually show the same payment twice: as this year's premium, then as "last year's premium".
+  const notices = docsOf(docs, "insuranceNotice").filter((d) => d.parsed.issued >= year.from && d.parsed.issued <= year.to).sort((a, b) => a.parsed.issued.localeCompare(b.parsed.issued));
+  const policies = notices.slice(0, 1);
+  for (const d of notices.slice(1)) issue("check", `insurancedup:${d.id}`, "本财年有不止一份保险通知", `只用了最早的 ${policies[0].name}，${d.name} 没有计入。如果是另一份保单（比如楼体和房东险分开买），把金额填进手动行。`);
   const premiums = policies.map((d) => {
     // A renewal sent in the last quarter is for the next policy year, so this year's cost is "last year's premium".
     const late = d.parsed.issued >= `${r.fy}-04-01`;
@@ -183,6 +189,7 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
     const part = pct === 1 ? "" : `（可抵 ${l.setup.deductiblePct}%）`;
     add("interest", `${l.key} 利息${part}`, Math.round(l.interest * pct), l.missing.length ? "review" : "verified", l.interestSource === "stated" ? "银行打印的财年利息合计" : `对账单逐笔相加（${l.docIds.length} 份）`);
     for (const f of l.fees) add("sundry", `${l.key} ${f.desc}${part}`, Math.round(f.amount * pct), "verified", `${showDate(f.date)} 对账单`);
+    if (l.setup.borrowing && !l.setup.borrowing.start) issue("fix", `borrowingdate:${l.key}`, `${l.key} 的借款费用还没填放款日期`, "要从放款那天起分 5 年按天算。填好之前没有计入。");
     if (l.setup.borrowing) {
       const b = borrowingDeduction(l.setup.borrowing, l.closed, year);
       add("borrowing", `${l.key} 借款费用（${b.why}）${part}`, Math.round(b.amount * pct), "estimate", "手动填写");
@@ -212,7 +219,8 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
 
   // --- Totals ------------------------------------------------------------------------------------------------------
   const shareTotal = sum(Object.values(p.shares));
-  if (shareTotal > 100.001) issue("fix", "shares", "产权比例加起来超过 100%", `现在是 ${shareTotal}%。按产权证（title）上的比例填。`);
+  if (!shareTotal) issue("fix", "shares", "还没填产权比例", "按产权证（title）上的比例填。只在一个人名下的房子，亏损只能算在那个人身上，不能两个人平分。");
+  else if (shareTotal > 100.001) issue("fix", "shares", "产权比例加起来超过 100%", `现在是 ${shareTotal}%。按产权证（title）上的比例填。`);
   else if (shareTotal < 99.999) issue("info", "shares", "产权比例加起来不到 100%", `现在是 ${shareTotal}%，其余部分当作属于没在这里报税的人。`);
   const income = sum(lines.filter((l) => RENTAL[l.category].income).map((l) => l.amount));
   const expenses = sum(lines.filter((l) => !RENTAL[l.category].income).map((l) => l.amount));

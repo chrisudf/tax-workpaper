@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { compute, type Result } from "../engine/index.ts";
-import { newWorkpaper, type Workpaper } from "../model.ts";
+import { nameOf, newWorkpaper, type Workpaper } from "../model.ts";
 import { money } from "../util.ts";
 import { openProject, saveProject } from "./files.ts";
 import { Basics } from "./Basics.tsx";
@@ -32,8 +32,16 @@ export function App() {
   const main = useRef<HTMLElement>(null);
   const r = useMemo(() => compute(wp), [wp]);
 
+  const latest = useRef(wp);
+  const replace = (next: Workpaper) => { latest.current = next; setWp(next); };
   const edit: StepProps["edit"] = (change) => {
-    setWp((old) => { const draft = structuredClone(old); change(draft); return draft; });
+    const draft = structuredClone(latest.current);
+    change(draft);
+    // An input the engine cannot handle must never take the page, and the unsaved work, down with it.
+    try { compute(draft); } catch (e) {
+      return setNote(`刚才的修改算不出来，已经撤销（${e instanceof Error ? e.message : e}）。之前填的都还在。`);
+    }
+    replace(draft);
     setDirty(true);
   };
   const go = (n: number) => { setStep(n); main.current?.focus(); scrollTo(0, 0); };
@@ -49,7 +57,7 @@ export function App() {
     try {
       const next = openProject(await file.text());
       compute(next); // a damaged file must fail here, not while drawing the page
-      setWp(next); setDirty(false); go(0);
+      replace(next); setDirty(false); go(0);
       setNote("进度已打开。原始 PDF 不在进度文件里，要导出凭证包就再拖一次同样的文件。");
     } catch { setNote("打不开：这不是报税底稿的进度文件，或者文件已经损坏。"); }
   };
@@ -73,7 +81,7 @@ export function App() {
         <dl className="running">
           {r.persons.map((p) => (
             <div key={p.person.id}>
-              <dt>{p.person.name || "本人"}</dt>
+              <dt>{nameOf(p.person)}</dt>
               <dd className={p.outcome < 0 ? "pay" : "refund"}>{p.taxable || p.withheld ? `${p.outcome < 0 ? "补" : "退"} ${money(Math.abs(p.outcome))}` : "—"}</dd>
             </div>
           ))}

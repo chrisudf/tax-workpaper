@@ -23,6 +23,8 @@ const day = (d: ISODate) => Date.parse(`${d}T00:00:00Z`) / 86_400_000;
 /** Whole days from a to b (b - a). */
 export const daysBetween = (a: ISODate, b: ISODate) => day(b) - day(a);
 export const addDays = (d: ISODate, n: number): ISODate => new Date((day(d) + n) * 86_400_000).toISOString().slice(0, 10);
+/** Same day n months later; a day that month lacks rolls into the next one. */
+export const addMonths = (d: ISODate, n: number): ISODate => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1 + n, +d.slice(8))).toISOString().slice(0, 10);
 export const daysIn = (p: Period) => daysBetween(p.from, p.to) + 1;
 export const maxDate = (a: ISODate, b: ISODate) => (a > b ? a : b);
 export const minDate = (a: ISODate, b: ISODate) => (a < b ? a : b);
