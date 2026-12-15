@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { maskTfn, readDocument } from "../src/parsers/index.ts";
+import * as f from "./fixtures.ts";
+
+const read = (pages: string[][]) => {
+  const r = readDocument(pages);
+  if (!r.parsed) throw new Error(r.problem);
+  return r.parsed as any;
+};
+
+describe("readDocument", () => {
+  it("masks the tax file number, whatever the spacing", () => {
+    expect(maskTfn("TFN 123 456 789")).toBe("TFN *** *** ***");
+    expect(maskTfn("Tax file number: 123456789")).not.toMatch(/\d/);
+    expect(JSON.stringify(read(f.incomeStatement()))).not.toContain("456");
+  });
+  it("reads an income statement", () => {
+    expect(read(f.incomeStatement())).toMatchObject({ payer: "EXAMPLE PTY LTD", name: "Alex Sample", ready: true, gross: 100_000_00, withheld: 22_000_00, rfb: 2_000_00, resc: 0 });
+  });
+  it("reads a rates notice and refuses one whose charges do not add up", () => {
+    expect(read(f.rates())).toMatchObject({ address: "12 WATTLE ST", period: { from: "2025-07-01", to: "2025-09-30" }, opening: 0, net: 500_00 });
+    expect(read(f.rates({ opening: "0.70 CR", net: "499.30" })).opening).toBe(-70);
+    expect(readDocument(f.rates({ net: "900.00" })).problem).toContain("对不上");
+  });
+  it("keeps body corporate arrears apart from this quarter's levies", () => {
+    expect(read(f.levy())).toMatchObject({ unit: "7", levies: 700_00, arrears: 650_00, special: 0, total: 1_350_00 });
+    expect(read(f.levy(true))).toMatchObject({ levies: 700_00, special: 3_000_00, total: 4_350_00 });
+  });
+  it("reads water, insurance and health statements", () => {
+    expect(read(f.water)).toMatchObject({ address: "12 WATTLE STREET SAMPLEVILLE 4000", issued: "2025-10-10", current: 300_00 });
+    expect(read(f.insurance())).toMatchObject({ issued: "2026-06-05", annual: 1_200_00, lastYear: 1_100_00 });
+    expect(read(f.health)).toMatchObject({ name: "Alex Sample", fy: 2026, hospitalDays: 365, lines: [{ premium: 1_000_00, rebate: 200_00, code: 30 }, { code: 31 }] });
+  });
+  it("reads both depreciation methods and ignores the contents page and later tables", () => {
+    expect(read(f.depreciation).rows).toEqual([
+      { method: "DV", fy: 2025, div40: 320_00, div43: 1_000_00 },
+      { method: "DV", fy: 2026, div40: 1_000_00, div43: 3_000_00 },
+      { method: "PC", fy: 2026, div40: 600_00, div43: 3_000_00 },
+    ]);
+  });
+  it("folds GST into its expense and treats a tenant's refund as income", () => {
+    const s = read(f.agentSummary);
+    expect(s.lines).toEqual([
+      { label: "Residential Rent", amount: 30_000_00, category: "rent" },
+      { label: "Cleaning", amount: 110_00, category: "cleaning" },
+      { label: "Residential Management Fee", amount: 1_650_00, category: "agentFees" },
+      { label: "Water Rates（租客补偿）", amount: 200_00, category: "otherRent" },
+      { label: "Water Rates", amount: 800_00, category: "water" },
+    ]);
+  });
+  it("reads a ledger: no owner payments, the fee from the summary, new assets flagged", () => {
+    const s = read(f.agentLedger);
+    expect(s.lines.map((l: any) => [l.category, l.amount, !!l.capital])).toEqual([
+      ["rent", 500_00, false], ["repairs", 110_00, false], ["otherRent", 40_00, false], ["repairs", 440_00, true], ["water", 120_00, false], ["agentFees", 33_00, false],
+    ]);
+  });
+  it("refuses an agent statement when a row is missing", () => {
+    const broken = [f.agentLedger[0].filter((l) => !l.includes("leaking tap"))];
+    expect(readDocument(broken).problem).toContain("合计对不上");
+  });
+  it("follows the running balance of a St.George loan", () => {
+    const s = read(f.stGeorge);
+    expect(s).toMatchObject({ account: "111222300", opening: 300_000_00, closing: 0, rate: 5.5 });
+    expect(s.txns.map((t: any) => [t.type, t.amount])).toEqual([["interest", 1_500_00], ["repayment", 2_000_00], ["interest", 500_00], ["fee", 350_00], ["repayment", 300_350_00]]);
+    const gap = [f.stGeorge[0].filter((l) => !l.startsWith("02 Aug"))];
+    expect(readDocument(gap).problem).toContain("接不上");
+  });
+  it("rolls the year over in an ANZ statement and reads the yearly summary", () => {
+    const s = read(f.anz);
+    expect(s.txns.map((t: any) => t.date)).toEqual(["2025-12-20", "2026-01-20", "2026-02-05"]);
+    expect(s).toMatchObject({ statedInterest: { 2025: 8_000_00, 2026: 6_000_00 }, statedCharges: { 2025: 2_000_00 } });
+  });
+  it("reads Bank of China interest rows, penalty included", () => {
+    const s = read(f.boc());
+    expect(s).toMatchObject({ opening: 250_000_00, closing: 249_500_00, rate: 5.23 });
+    expect(s.txns.filter((t: any) => t.type === "interest").map((t: any) => t.amount)).toEqual([1_000_00, 5]);
+  });
+  it("says so when there is no text, or the document is unknown", () => {
+    expect(readDocument([[]]).problem).toContain("没有文字层");
+    expect(readDocument([["A restaurant menu with many dishes", "and prices that mean nothing here"]]).problem).toContain("不认识");
+  });
+});

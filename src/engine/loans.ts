@@ -1,0 +1,90 @@
+import { loanKey, type Cents, type ISODate, type LoanSetup, type LoanStatement, type LoanTxn, type Period, type Workpaper } from "../model.ts";
+import { addDays, addMonths, daysBetween, maxDate, minDate, sum, uncovered } from "../util.ts";
+import type { YearRules } from "./rules.ts";
+
+export interface LoanYear {
+  key: string; lender: string; account: string; setup: LoanSetup; docIds: string[];
+  /** First and last day the loan is known to have had a balance. `closed` = the last statement shows it paid out. */
+  active: Period; opened?: ISODate; closed?: ISODate;
+  drawn: Cents; payout: Cents; laterDraws: LoanTxn[];
+  interest: Cents; interestSource: "stated" | "rows"; interestMismatch?: { stated: Cents; rows: Cents };
+  fees: LoanTxn[];
+  /** Days in the income year, while the loan was open, that no uploaded statement covers. */
+  missing: Period[];
+  charges: Record<number, Cents>;
+}
+
+export const emptySetup = (): LoanSetup => ({ purpose: "unset", deductiblePct: 100 });
+
+/** Statements overlap (monthly plus half-yearly), so a row counts as often as the statement that shows it most. */
+export function mergeTxns(statements: LoanStatement[]): LoanTxn[] {
+  const merged = new Map<string, { txn: LoanTxn; n: number }>();
+  for (const s of statements) {
+    const seen = new Map<string, number>();
+    for (const txn of s.txns) {
+      const k = `${txn.date}|${txn.type}|${txn.amount}`;
+      const n = (seen.get(k) ?? 0) + 1;
+      seen.set(k, n);
+      if (n > (merged.get(k)?.n ?? 0)) merged.set(k, { txn, n });
+    }
+  }
+  return [...merged.values()].flatMap(({ txn, n }) => Array<LoanTxn>(n).fill(txn)).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function loanYears(wp: Workpaper, r: YearRules): LoanYear[] {
+  const groups = new Map<string, { id: string; s: LoanStatement }[]>();
+  for (const d of wp.docs) {
+    if (d.parsed?.kind !== "loanStatement") continue;
+    const k = loanKey(d.parsed);
+    groups.set(k, [...(groups.get(k) ?? []), { id: d.id, s: d.parsed }]);
+  }
+  const out: LoanYear[] = [];
+  for (const [key, docs] of groups) {
+    const st = docs.map((d) => d.s).sort((a, b) => a.period.to.localeCompare(b.period.to) || b.period.from.localeCompare(a.period.from));
+    const txns = mergeTxns(st);
+    const first = [...st].sort((a, b) => a.period.from.localeCompare(b.period.from))[0];
+    const last = st.at(-1)!;
+    const draws = txns.filter((t) => t.type === "drawdown");
+    const opened = first.opening === 0 ? draws[0]?.date : undefined;
+    const lastPaid = txns.filter((t) => t.type === "repayment").at(-1);
+    const closed = last.closing <= 0 && lastPaid && (last.opening > 0 || opened) ? lastPaid.date : undefined;
+    const active = { from: opened ?? first.period.from, to: closed ?? last.period.to };
+    // An open loan is expected to run through the whole year; a closed one only until it was paid out.
+    const window = { from: maxDate(r.period.from, opened ?? r.period.from), to: minDate(r.period.to, closed ?? r.period.to) };
+    if (window.from > window.to) continue;
+
+    const inYear = (t: LoanTxn) => t.date >= r.period.from && t.date <= r.period.to;
+    const rows = sum(txns.filter((t) => t.type === "interest" && inYear(t)).map((t) => t.amount));
+    // The bank's own year total only counts once the year, or the loan, is over.
+    const stated = st.filter((s) => s.statedInterest[r.fy] !== undefined && s.period.to >= window.to).at(-1)?.statedInterest[r.fy];
+    const missing = uncovered(window, st.map((s) => s.period));
+    out.push({
+      key, lender: last.lender, account: last.account, setup: wp.loans[key] ?? emptySetup(), docIds: docs.map((d) => d.id),
+      active, ...(opened && { opened }), ...(closed && { closed }),
+      drawn: opened ? draws[0].amount : 0,
+      payout: closed ? Math.max(...txns.filter((t) => t.type === "repayment" && t.date === closed).map((t) => t.amount)) : 0,
+      laterDraws: draws.filter((t) => inYear(t) && t !== draws[opened ? 0 : -1]),
+      interest: stated ?? rows, interestSource: stated === undefined ? "rows" : "stated",
+      ...(stated !== undefined && !missing.length && stated !== rows && { interestMismatch: { stated, rows } }),
+      fees: txns.filter((t) => t.type === "fee" && inYear(t)),
+      missing, charges: Object.assign({}, ...st.map((s) => s.statedCharges)),
+    });
+  }
+  return out.sort((a, b) => a.active.from.localeCompare(b.active.from));
+}
+
+/** Borrowing costs (s 25-25): over $100 is spread over 5 years or the loan term, and the rest is due when the loan is repaid. */
+export function borrowingDeduction(b: NonNullable<LoanSetup["borrowing"]>, closed: ISODate | undefined, year: Period): { amount: Cents; why: string } {
+  if (!b.start) return { amount: 0, why: "没填放款日期" };
+  if (b.start > year.to) return { amount: 0, why: "贷款在本财年之后才开始" };
+  const left = Math.max(0, b.total - b.claimed);
+  if (b.total <= 100_00) return b.start >= year.from ? { amount: left, why: "总额不超过 $100，当年全额抵扣" } : { amount: 0, why: "不超过 $100 的费用只能在发生当年抵扣" };
+  if (closed && closed < year.from) return { amount: 0, why: "贷款在本财年之前已经还清" };
+  if (closed && closed <= year.to) return { amount: left, why: "贷款在本财年还清，余额一次抵完" };
+  const end = addDays(addMonths(b.start, Math.round(Math.min(5, b.termYears) * 12)), -1);
+  const from = maxDate(b.start, year.from);
+  if (end < from) return { amount: 0, why: "5 年分摊期已经结束" };
+  const days = daysBetween(from, minDate(end, year.to)) + 1;
+  const total = daysBetween(from, end) + 1;
+  return { amount: Math.round((left * days) / total), why: `按天分摊：余额 × ${days}/${total} 天` };
+}
