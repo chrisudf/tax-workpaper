@@ -22,6 +22,7 @@ export interface PersonResult {
   outcome: Cents;
 }
 
+const whole = (c: Cents) => Math.max(0, Math.floor(c / 100) * 100);
 const nameKey = (s: string) => s.toLowerCase().replace(/[^\p{L} ]/gu, "").split(/\s+/).filter(Boolean).sort().join(" ");
 export function personOf(doc: Doc, persons: Person[]): Person | undefined {
   if (doc.personId) return persons.find((p) => p.id === doc.personId);
@@ -119,7 +120,8 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
   for (const o of p.other) {
     const info = OTHER[o.kind];
     const label = o.note || info.zh;
-    put(info.effect, info.field, label, o.amount, o.status, "手动填写");
+    // Foreign tax becomes one row once the offset limit is known.
+    if (o.kind !== "foreignTax") put(info.effect, info.field, label, o.amount, o.status, "手动填写");
     if (!info.withheld || !o.withheld) continue;
     if (o.withheld > o.amount) {
       issue("fix", `withheld:${o.id}`, `「${label}」扣的税比收入还多`, `收入 ${money(o.amount)}，已扣税 ${money(o.withheld)}。收入要填税前的数字。改好之前，这笔扣的税没有计入。`);
@@ -132,7 +134,6 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
   if (other("govAllowance") || other("govPension")) issue("check", "govoffset", "没有计算政府补助带来的抵免", "领 JobSeeker 这类津贴的人有 beneficiary tax offset，领养老金的人可能有 SAPTO，myTax 会自己算。实际要交的税会比这里少，这里的结果只能当上限看。");
   if (other("parentalLeave") && statements.length) issue("info", "ppl", "Parental Leave Pay 不要重复填", "雇主代发的，已经在雇主的 Income statement 里；Services Australia 直接发的，在 myGov 的 Centrelink payment summary 里。这里只填后一种。");
   if (other("superDeduction")) issue("check", "super", "补 super 抵扣要先拿到基金的确认信", "要交 Notice of intent to claim，并且在报税之前收到基金的确认（acknowledgement）。没有确认信，这笔抵扣无效。");
-  if (other("foreignTax") > 1_000_00) issue("fix", "fito", "海外已缴税超过 $1,000", "超过 $1,000 要另外算抵免上限，V0 只按 $1,000 计入。");
 
   const rentNet = sum(rentals.map((x) => x.share[p.id] ?? 0));
   const of = (section: PersonLine["section"]) => sum(lines.filter((l) => l.section === section).map((l) => l.amount));
@@ -144,18 +145,22 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
     issue, employeeHours: wfhHours, employeeRunning: sum(p.work.filter((w) => w.kind === "phoneInternet" || w.kind === "stationery").map((w) => w.amount)), employeeCar: p.work.some((w) => w.kind === "car" && w.amount > 0), otherIncome: Math.max(0, rest) + addBacks,
   }) : undefined;
   const total = rest + (abn?.counted ?? 0);
-  const whole = (c: Cents) => Math.max(0, Math.floor(c / 100) * 100);
   const taxable = whole(total);
   if (total < 0) issue("fix", "loss", "应税收入是负数", "亏损结转到以后年度，这个工具没有处理。");
   const surchargeIncome = taxable + addBacks;
-  return { person: p, who, lines, mine, gross, withheld: withheld + (abn?.withheld ?? 0), abn, withoutAbn: whole(rest), rfb, rentNet, taxable, surchargeIncome, franking: other("frankingCredits"), fito: Math.min(other("foreignTax"), 1_000_00), issue };
+  return { person: p, who, lines, mine, gross, withheld: withheld + (abn?.withheld ?? 0), abn, withoutAbn: whole(rest), rfb, rentNet, taxable, surchargeIncome, franking: other("frankingCredits"),
+    foreignTax: other("foreignTax"), foreignPaper: p.other.some((o) => o.kind === "foreignTax" && o.status === "estimate") ? "estimate" as const : "verified" as const,
+    /** Taxable income if the foreign income had not been earned: step 2 of the offset limit. */
+    home: whole(total - other("foreignIncome")), issue,
+  };
 }
 
 export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: YearRules): { results: PersonResult[]; issues: Issue[] } {
   const issues: Issue[] = [];
   const bases = wp.persons.map((p) => base(wp, p, rentals, r, issues));
   const family = wp.persons.length > 1 || wp.dependants > 0;
-  const tier = tierOf(sum(bases.map((b) => b.surchargeIncome)), family, wp.dependants, r);
+  const familyIncome = sum(bases.map((b) => b.surchargeIncome));
+  const tier = tierOf(familyIncome, family, wp.dependants, r);
   const yearDays = daysIn(r.period);
   const cover = bases.map((b) => {
     const seen = new Set<string>();
@@ -170,7 +175,6 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
     const tax = incomeTax(b.taxable, r);
     const offset = Math.min(lito(b.taxable), tax);
     const smallBusiness = Math.min(smallBusinessOffset(b.abn?.smallBusinessIncome ?? 0, b.taxable, tax), tax - offset);
-    const fito = Math.min(b.fito, tax - offset - smallBusiness);
     const medicare = medicareLevy(b.taxable, r);
     const plain = incomeTax(b.withoutAbn, r);
     const abnTax = b.abn ? tax - offset - smallBusiness + medicare - (plain - Math.min(lito(b.withoutAbn), plain) + medicareLevy(b.withoutAbn, r)) : 0;
@@ -187,10 +191,26 @@ export function computePersons(wp: Workpaper, rentals: PropertyResult[], r: Year
     if (!health.length && p.hospitalAllYear === undefined) b.issue("check", "health", "没说有没有私人医院险", "请上传 Private Health Insurance Statement，或者在基本情况里回答。收入超过门槛又没有医院险，要多交 1%–1.5%。");
     // Medicare Levy Act s 8D(3): with a spouse, the surcharge only reaches someone whose own income for surcharge purposes is
     // above the amount that is also the levy's low-income threshold, however high the family's income is.
+    const surcharge = (taxable: Cents, own: Cents, t: number) => bases.length > 1 && own <= r.medicareLower * 100 ? 0 : Math.round(((taxable + b.rfb) * MLS_RATE[t] * uninsured) / yearDays);
     const spared = bases.length > 1 && b.surchargeIncome <= r.medicareLower * 100;
-    const mls = spared ? 0 : Math.round(((b.taxable + b.rfb) * MLS_RATE[tier] * uninsured) / yearDays);
+    const mls = surcharge(b.taxable, b.surchargeIncome, tier);
     if (spared && tier && uninsured) b.issue("info", "mlsspared", "本人不用交 Medicare levy surcharge", `家庭收入在第 ${tier} 档，但本人用来算附加税的收入是 ${money(b.surchargeIncome)}，不超过 ${money(r.medicareLower * 100)}，所以本人免交。前提是整个财年都有配偶；年中才结婚或分开的，这条不适用。`);
     if (mls) b.issue("check", "mls", `要交 Medicare levy surcharge ${money(mls)}`, `家里有人 ${uninsured} 天没有合格的医院险，第 ${tier} 档税率 ${MLS_RATE[tier] * 100}%。家庭里每个人都要有医院险才能免。`);
+
+    // Foreign income tax offset. Up to $1,000 needs no working. Above that the limit is the tax, Medicare levy and surcharge
+    // before any offset, less the same figure had the foreign income not been earned (ITAA 1997 s 770-75).
+    let fito = Math.min(b.foreignTax, 1_000_00);
+    if (b.foreignTax > 1_000_00) {
+      const cut = b.taxable - b.home;
+      const [step1, step2] = [tax + medicare + mls, incomeTax(b.home, r) + medicareLevy(b.home, r) + surcharge(b.home, b.surchargeIncome - cut, tierOf(familyIncome - cut, family, wp.dependants, r))];
+      fito = Math.min(b.foreignTax, Math.max(1_000_00, step1 - step2));
+      b.issue("check", "fito", `海外已缴税 ${money(b.foreignTax)}，能抵 ${money(fito)}`,
+        `超过 $1,000 要算上限。含海外收入时的税 ${money(step1)}（含 Medicare levy 和附加税，不减任何抵免），不含海外收入时 ${money(step2)}，差额 ${money(step1 - step2)}；差额不到 $1,000 的按 $1,000。${fito < b.foreignTax ? "超出上限的部分不能退，也不能留到以后年度。" : ""}这里只把“海外收入（税前）”这一类当作海外来源的收入，${cut ? "" : "现在这一类是空的，所以只给了 $1,000；"}填在工资、利息、股息、资本利得里的海外收入没有算进去，上限会偏低。海外收入要填扣掉相关费用之后的净额（贷款利息除外）。`);
+    }
+    // Applied last of the non-refundable offsets, and it also reduces the Medicare levy and the surcharge.
+    // The sheet shows what to claim; what it is worth stops at the tax left to reduce.
+    if (fito) b.lines.push({ section: "credit", field: "Foreign income tax offset – Offset amount", label: "海外税抵免", amount: fito, status: b.foreignPaper, source: fito < b.foreignTax ? `已缴 ${money(b.foreignTax)}，按上限计入` : "手动填写" });
+    fito = Math.max(0, Math.min(fito, tax - offset - smallBusiness + medicare + mls));
 
     // Repayment income adds back the same things as income for surcharge purposes. No repayment is due when the Medicare
     // levy is reduced (HESA s 154-1(2)); only the single person's reduction is known here.

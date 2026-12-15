@@ -29,6 +29,7 @@ export const SOURCES = {
   rates: "https://www.ato.gov.au/tax-rates-and-codes/tax-rates-australian-residents",
   medicare: `${ATO}/medicare-and-private-health-insurance/medicare-levy/medicare-levy-reduction/medicare-levy-reduction-for-low-income-earners`,
   mls: `${ATO}/medicare-and-private-health-insurance/medicare-levy-surcharge/medicare-levy-surcharge-income-thresholds-and-rates`,
+  fito: "https://www.ato.gov.au/forms-and-instructions/foreign-income-tax-offset-rules-guide-2026/calculate-your-fito-or-offset-limit",
   /** Who is exempt, including a spouse whose own income is $28,011 or less. */
   mlsExempt: "https://www.ato.gov.au/forms-and-instructions/individual-tax-return-2026-instructions/medicare-levy-questions-m1-m2-individual-tax-return-2026/m2-medicare-levy-surcharge-2026",
   phi: `${ATO}/medicare-and-private-health-insurance/private-health-insurance-rebate/income-thresholds-and-rates-for-the-private-health-insurance-rebate`,

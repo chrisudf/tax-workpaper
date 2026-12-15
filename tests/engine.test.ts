@@ -484,8 +484,36 @@ describe("person", () => {
   });
   it("asks for ABN details once the box is ticked, and caps foreign tax at $1,000", () => {
     const w = alone((x) => { x.persons[0].hasAbnIncome = true; x.persons[0].other = [{ id: "f", kind: "foreignTax", note: "", amount: 3_000_00, status: "estimate" }]; });
-    expect(keys(w, "fix")).toEqual(expect.arrayContaining(["a:abn:empty", "a:fito"]));
+    expect(keys(w, "fix")).toContain("a:abn:empty");
+    expect(keys(w, "check")).toContain("a:fito");
     expect(me(w).credits).toBe(1_000_00);
+  });
+  it("limits a foreign tax offset above $1,000 the way the ATO's guide does", () => {
+    // Example 16 of the 2026 guide: taxable income $31,130, of which $11,300 is foreign after its expenses; $3,400 of foreign tax.
+    // The guide prints $2,198.80 using a Medicare levy threshold of $27,222; with $28,011 the levy is $78.90 lower.
+    const anna = (tax: number) => alone((x) => {
+      x.docs = [];
+      x.persons[0].manualSalary = { gross: 22_000_00, withheld: 0, rfb: 0, resc: 0 };
+      x.persons[0].work = [work({ amount: 2_000_00 })];
+      x.persons[0].other = [
+        { id: "i", kind: "foreignIncome", note: "", amount: 11_300_00, status: "estimate" }, { id: "t", kind: "foreignTax", note: "", amount: tax, status: "estimate" },
+        { id: "d", kind: "debtDeductions", note: "", amount: 100_00, status: "estimate" }, { id: "g", kind: "donations", note: "", amount: 70_00, status: "estimate" },
+      ];
+    });
+    const r = me(anna(3_400_00));
+    expect(r.taxable).toBe(31_130_00);
+    expect(r.tax + r.medicare).toBe(2_068_80 + 311_90);
+    // The limit is $2,380.70 - $260.80 = $2,119.90. The low income offset of $700 comes off first, so only $1,680.70 is left to use it on.
+    expect(r.credits).toBe(2_068_80 + 311_90 - 700_00);
+    expect(fillingSheet(compute(anna(3_400_00))).find((x) => x.field === "Foreign income tax offset – Offset amount")).toMatchObject({ value: "2119.90", status: "estimate" });
+    // Under the limit, what was paid is the offset; it is never more than the tax left to reduce.
+    expect(me(anna(1_500_00)).credits).toBe(1_500_00);
+    expect(fillingSheet(compute(anna(1_500_00))).find((x) => x.field === "Foreign income tax offset – Offset amount")?.value).toBe("1500.00");
+    expect(me(anna(800_00)).credits).toBe(800_00);
+    expect(keys(anna(800_00))).not.toContain("a:fito");
+    const poor = anna(3_400_00);
+    poor.persons[0].manualSalary!.gross = 2_000_00;
+    expect(me(poor)).toMatchObject({ taxable: 11_130_00, tax: 0, credits: 0 });
   });
   it("groups unknown files, and asks again when another one arrives", () => {
     const menu = (id: string): Doc => ({ id, name: `${id}.pdf`, hash: id, pages: 1, ...readDocument([["A restaurant menu with many dishes and no tax in it"]]) });
