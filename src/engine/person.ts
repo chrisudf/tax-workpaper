@@ -66,6 +66,7 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
       [gross, withheld, rfb, resc] = [m.gross, m.withheld, m.rfb, m.resc];
     }
   } else if (!statements.length && !p.hasAbnIncome) issue("check", "nosalary", "没有工资收入", "有上班的话，请从 myGov → ATO → Employment → Income statements 保存 PDF 上传，或者手动填写。");
+  else if (!statements.length) issue("info", "nosalary", "只有 ABN 收入，没有工资？", "今年也给别人打过工的话，请上传 Income statement，或者手动填写工资。没有就不用管。");
   if (p.ageBand !== "under65") issue("check", "sapto", "没有计算老年人抵免（SAPTO）", "65 岁以上、领或符合条件领 Age Pension 的人，可能有 SAPTO 和更高的 Medicare levy 门槛，实际要交的税会比这里少。");
   if (p.hasHelp) issue("check", "help", "没有计算 HELP/HECS 还款", "myTax 会按还款收入自动算。租房亏损和 reportable fringe benefits 会加回去，实际结果会比这里差。");
 
@@ -106,7 +107,7 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
   }
   if (wfhHours > 0) issue("info", "wfhrecord", "在家办公要有实际工时记录", `报了 ${wfhHours} 小时。ATO 要整年的实际工时记录（排班表、工时表、日历都行），还要每种费用各留一张账单，不能用估算。`);
   const workTotal = sum(lines.filter((l) => l.section === "deduction").map((l) => l.amount));
-  if (r.standardDeduction ? reducing > r.standardDeduction : workTotal > 300_00) issue("info", "receipts", r.standardDeduction ? "逐项报工作支出，每一笔都要有凭证" : "工作支出超过 $300，要留书面凭证", `合计 ${money(workTotal)}。没有收据的部分不要报。${r.standardDeduction ? "2026 年 7 月 1 日起，$300 以内免收据的例外已经取消。" : ""}`);
+  if (r.standardDeduction ? reducing > r.standardDeduction || p.work.some((w) => w.kind === "union" && w.amount > 0) : workTotal > 300_00) issue("info", "receipts", r.standardDeduction ? "逐项报的工作支出，每一笔都要有凭证" : "工作支出超过 $300，要留书面凭证", `合计 ${money(workTotal)}。没有收据的部分不要报。${r.standardDeduction ? "2026 年 7 月 1 日起，$300 以内免收据的例外已经取消。" : ""}`);
   if (r.standardDeduction && gross) {
     const extra = Math.max(0, Math.min(r.standardDeduction, gross) - reducing);
     put("deduction", "Standard deduction", "工作支出标准扣除（自动给）", extra, "verified", `${money(Math.min(r.standardDeduction, gross))} 减去已报的工作支出 ${money(reducing)}`);
@@ -126,7 +127,7 @@ function base(wp: Workpaper, p: Person, rentals: PropertyResult[], r: YearRules,
   const addBacks = rfb + Math.max(0, -rentNet) + shareLoss + other("superDeduction") + resc;
   const rest = of("income") + rentNet - of("deduction");
   const abn = p.hasAbnIncome ? computeAbn(p.abn ?? newAbn(), r, {
-    issue, employeeHours: wfhHours, employeeCar: p.work.some((w) => w.kind === "car" && w.amount > 0), otherIncome: Math.max(0, rest) + addBacks,
+    issue, employeeHours: wfhHours, employeeRunning: sum(p.work.filter((w) => w.kind === "phoneInternet" || w.kind === "stationery").map((w) => w.amount)), employeeCar: p.work.some((w) => w.kind === "car" && w.amount > 0), otherIncome: Math.max(0, rest) + addBacks,
   }) : undefined;
   const total = rest + (abn?.counted ?? 0);
   const whole = (c: Cents) => Math.max(0, Math.floor(c / 100) * 100);

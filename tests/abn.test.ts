@@ -108,6 +108,28 @@ describe("assets, cars and home", () => {
   });
 });
 
+describe("double claims", () => {
+  const base = { income: [inc(50_000)], results: true };
+  const work = (kind: "wfh" | "phoneInternet", x: object): Partial<Person> => ({ work: [{ id: "w", kind, note: "", amount: 0, workPct: 100, ...x }] });
+  it("sees the fixed home rate on one side and running costs on the other", () => {
+    expect(run({ ...base, expenses: [exp("homeRunning", 900)] }, work("wfh", { hours: 1_000 })).keys("check")).toContain("runningboth");
+    expect(run({ ...base, expenses: [exp("homeHours", 0, { hours: 500 })] }, work("phoneInternet", { amount: 900_00 })).keys("check")).toContain("runningboth");
+    expect(run({ ...base, expenses: [exp("homeRunning", 900)] }).keys()).not.toContain("runningboth");
+  });
+  it("sees one car split over several rows", () => {
+    const rows = (a: number, b: number) => run({ ...base, expenses: [exp("carKm", 0, { km: a }), exp("carKm", 0, { km: b })] }).keys("check");
+    expect(rows(5_000, 5_000)).toContain("kmrows");
+    expect(rows(2_000, 3_000)).not.toContain("kmrows");
+  });
+  it("points out income without GST when registered, and shows denied costs at the business share", () => {
+    expect(run({ ...base, gstRegistered: true }).keys("check")).toContain("gstfree");
+    expect(run({ income: [inc(50_000)], results: false, expenses: [exp("homeOccupancy", 30_000, { businessPct: 10 })] }).a.denied[0].amount).toBe(3_000_00);
+  });
+  it("still asks for receipts for union fees in 2026–27", () => {
+    expect(run(base, { work: [{ id: "u", kind: "union", note: "", amount: 600_00, workPct: 100 }] }, 2027).r.issues.map((i) => i.key)).toContain("a:receipts");
+  });
+});
+
 describe("losses", () => {
   const loss = (income: number, x: Partial<Abn> = {}, pay = 100_000) => run({ results: true, income: [inc(income)], expenses: [exp("other", 30_000)], ...x }, salary(pay));
   it("uses a loss against salary once business income reaches $20,000", () => {
@@ -156,7 +178,8 @@ describe("tax on ABN income", () => {
     const off = run(abn, { ...salary(80_000), hasAbnIncome: false });
     expect(off.p).toMatchObject({ taxable: 80_000_00, abnTax: 0, smallBusiness: 0 });
     expect(off.p.abn).toBeUndefined();
-    expect(run(abn).r.issues.map((i) => i.key)).not.toContain("a:nosalary");
+    expect(run(abn).r.issues.find((i) => i.key === "a:nosalary")!.level).toBe("info");
+    expect(run(abn, salary(80_000)).r.issues.map((i) => i.key)).not.toContain("a:nosalary");
   });
   it("gives no standard deduction for business income in 2026–27", () => {
     expect(run({ results: true, income: [inc(60_000)] }, {}, 2027).p.taxable).toBe(60_000_00);

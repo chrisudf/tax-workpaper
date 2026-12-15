@@ -91,7 +91,9 @@ const exGst = (amount: Cents, has: boolean): Cents => (has ? amount - Math.round
 export function computeAbn(abn: Abn, r: YearRules, ctx: {
   issue: (level: Issue["level"], key: string, title: string, detail: string) => void;
   /** Hours already claimed as an employee working from home. */
-  employeeHours: number; employeeCar: boolean;
+  employeeHours: number;
+  /** Phone, internet and stationery claimed as an employee. */
+  employeeRunning: Cents; employeeCar: boolean;
   /** Income for the $250,000 loss requirement, without this business. */
   otherIncome: Cents;
 }): AbnResult {
@@ -165,7 +167,7 @@ export function computeAbn(abn: Abn, r: YearRules, ctx: {
     const part = only ?? e.part ?? "psi";
     if (!only && !e.part) unsplit.push(name);
     if (part === "psi" && (e.kind === "homeOccupancy" || e.kind === "associateSupport")) {
-      denied.push({ label: name, amount: e.amount });
+      denied.push({ label: name, amount: Math.round((e.amount * e.businessPct) / 100) });
       continue;
     }
     if (e.kind === "homeHours") {
@@ -200,6 +202,11 @@ export function computeAbn(abn: Abn, r: YearRules, ctx: {
   if (unsplit.length) issue("fix", "split", "有支出没说属于哪类收入", `今年既有受 PSI 规则限制的收入，也有其他经营收入，两部分要分开报：${unsplit.join("、")}。没选之前都算在 PSI 里。`);
   if (denied.length) issue("info", "denied", `有 ${money(sum(denied.map((d) => d.amount)))} 在 PSI 规则下不能抵`, `${denied.map((d) => `${d.label} ${money(d.amount)}`).join("、")}，没有计入。`);
   if (hours && ctx.employeeHours) issue("check", "hoursboth", "上班和 ABN 都报了在家办公", `上班 ${ctx.employeeHours} 小时，ABN ${hours} 小时。同一个小时只能算一次，工时记录要分得清。`);
+  const ownRunning = sum(spent.filter((e) => e.kind === "homeRunning").map((e) => e.amount));
+  if ((hours && ctx.employeeRunning) || (ctx.employeeHours && ownRunning)) issue("check", "runningboth", "在家办公固定费率和电话、网费可能重复", "上班和 ABN 一边用了固定费率，另一边又单独报了电话、网费或文具。固定费率已经包含这些，同一张账单不能再报一次。两笔目前都计入了。");
+  const km = spent.filter((e) => e.kind === "carKm"), kmTotal = sum(km.map((e) => e.km ?? 0));
+  if (km.length > 1 && kmTotal > KM_CAP) issue("check", "kmrows", `按公里的用车有 ${km.length} 行，合计 ${kmTotal} 公里`, "上限是每辆车 5,000 公里，不是每行。同一辆车请合成一行；确实是不同的车才可以分开。");
+  if (registered && income.some((i) => !i.gst)) issue("check", "gstfree", "有收入没勾“含 GST”", `${income.filter((i) => !i.gst).map((i) => i.client || "没写客户").join("、")} 按不含 GST 全额算作收入。海外客户等免 GST 的才这样填，或者填的本来就是不含税金额。`);
   const has = (k: AbnExpenseKind) => lines.some((l) => l.kind === k);
   if (has("carKm") && (has("carLogbook") || has("assetCar") || ctx.employeeCar)) issue("check", "carboth", "同一辆车不能用两种办法报", "按公里的费率已经包含油费、保险、保养和折旧，而且每辆车全年（上班加经营）合计最多 5,000 公里。是两辆不同的车才可以分开报。");
   if (has("homeOccupancy")) issue("check", "occupancy", "家里的房租、房贷利息、市政费要慎重", "家里要有一块明显是营业场所、基本不作私人用途的地方才能抵。自住房报了这一项，以后卖房可能要交一部分资本利得税。");

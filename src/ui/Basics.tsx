@@ -31,7 +31,7 @@ export function Basics({ wp, edit }: StepProps) {
         <h2>这个版本能算什么</h2>
         <div className="two">
           <div><h3>能算</h3><ul><li>工资（PAYG）收入和工作支出</li><li>个人 ABN（sole trader）：PSI 判断、收支、GST、亏损、小企业抵免</li><li>投资房：租金、费用、贷款利息、折旧</li><li>中途转贷：利息衔接、解押费、没抵完的借款费用</li><li>私人医保 rebate 和附加税</li></ul></div>
-          <div><h3>不能算</h3><ul><li>公司、信托、合伙、BAS 申报</li><li>有库存的生意、农业、网约车</li><li>股票买卖的逐笔资本利得（可以填算好的净额）</li><li>HELP 还款、老年人抵免（SAPTO）、非居民或年中换税务身份、卖房</li><li>家庭的 Medicare levy 低收入减免</li></ul></div>
+          <div><h3>不能算</h3><ul><li>公司、信托、合伙、BAS 申报</li><li>有库存的生意、农业、网约车、同时做几门不相干的生意</li><li>股票买卖的逐笔资本利得（可以填算好的净额）</li><li>HELP 还款、老年人抵免（SAPTO）、非居民或年中换税务身份、卖房</li><li>家庭的 Medicare levy 低收入减免</li></ul></div>
         </div>
       </section>
     </>

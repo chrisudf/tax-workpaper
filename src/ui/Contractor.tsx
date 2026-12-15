@@ -32,11 +32,14 @@ export function Contractor({ p, result, rules, set }: { p: Person; result: Perso
   return (
     <section className="card">
       <h2>{nameOf(p)} · ABN / contractor</h2>
-      <p>只算个人名义（sole trader）的 ABN。公司、信托、合伙不能用这里。用 ABN 干活但每天听一家公司安排、按小时领钱，可能其实是员工，那对方该替你预扣税、付 super。</p>
+      <p>只算个人名义（sole trader）的 ABN。公司、信托、合伙不能用这里；同时做几门不相干的生意也不行，盈亏要分开判断。用 ABN 干活但每天听一家公司安排、按小时领钱，可能其实是员工，那对方该替你预扣税、付 super。</p>
       <div className="grid">
         <Field label="做什么业务" hint="myTax 要选业务类别">{(id) => <input id={id} value={a.activity} placeholder="例如：软件开发" onChange={(e) => up((q) => { q.activity = e.target.value; })} />}</Field>
         <Field label="注册 GST 了吗" hint={<>任意 12 个月到 $75,000 必须注册。<Ext href={SOURCES.gst}>ATO 说明</Ext></>}>{(id) => (
-          <Select id={id} value={a.gstRegistered === undefined ? "" : a.gstRegistered ? "y" : "n"} options={[["", "还没回答"], ["n", "没有注册"], ["y", "已注册"]]} onChange={(v) => up((q) => { if (v) q.gstRegistered = v === "y"; else delete q.gstRegistered; })} />
+          <Select id={id} value={a.gstRegistered === undefined ? "" : a.gstRegistered ? "y" : "n"} options={[["", "还没回答"], ["n", "没有注册"], ["y", "已注册"]]} onChange={(v) => up((q) => { if (v) q.gstRegistered = v === "y"; else delete q.gstRegistered;
+            // Rows added before this was answered start unticked; being registered makes GST the normal case.
+            if (v === "y") for (const row of [...q.income, ...q.expenses]) row.gst = true;
+          })} />
         )}</Field>
       </div>
 
