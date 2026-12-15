@@ -1,14 +1,22 @@
 import { Fragment } from "react";
 import { fillingSheet, toCsv, type SheetRow } from "../engine/index.ts";
+import { canRoll, rollForward } from "../engine/roll.ts";
 import type { PersonResult } from "../engine/person.ts";
-import { SOURCES } from "../engine/rules.ts";
+import { RULES, SOURCES } from "../engine/rules.ts";
 import { nameOf } from "../model.ts";
 import { money, sum } from "../util.ts";
-import { download, evidenceZip } from "./files.ts";
+import { download, evidenceZip, saveProject } from "./files.ts";
 import { Ext, Tag } from "./fields.tsx";
 import type { StepProps } from "./App.tsx";
 
-export function Outcome({ wp, r, files, go }: StepProps) {
+export function Outcome({ wp, r, files, go, edit }: StepProps) {
+  const nextYear = RULES[wp.fy + 1]?.label;
+  const roll = () => {
+    if (!confirm(`会先把 ${r.rules.label} 的进度存成文件，再把页面换成 ${nextYear} 的底稿。\n\n带过去：人、房子、贷款设置、贷款对账单、折旧报告、没折完的资产、借款费用已抵的部分、ABN 资产池和推迟的亏损。\n清空：今年的金额、其他单据、对账记录。\n\n继续吗？`)) return;
+    saveProject(wp);
+    edit((d) => { Object.assign(d, rollForward(d)); });
+    go(0);
+  };
   const rows = fillingSheet(r);
   const must = r.issues.filter((i) => i.level === "fix" && !i.settled);
   const lost = wp.docs.filter((d) => !files.has(d.hash)).length;
@@ -38,6 +46,12 @@ export function Outcome({ wp, r, files, go }: StepProps) {
             </Fragment>
           ))}</tbody>
         </table>
+      </section>
+      <section className="card">
+        <h2>明年接着用</h2>
+        <p>报完之后可以把这份底稿转成下一年的：人、房子、贷款设置和没折完的资产都带过去，不用重填；今年的金额和单据清空。转之前会先存一份今年的进度文件。</p>
+        <button disabled={!canRoll(wp) || must.length > 0} onClick={roll}>{nextYear ? `转到 ${nextYear} 财年` : "下一个财年的规则还没有"}</button>
+        {canRoll(wp) && must.length > 0 && <p className="hint">还有必须处理的问题：结转的数字要从今年的结果里取，处理完才能转。</p>}
       </section>
       <section className="card"><h2>规则来源</h2>
         <p>{r.rules.label} 的税率和门槛在 2026 年 12 月 15 日对照 ATO 网页核过：<Ext href={SOURCES.rates}>税率</Ext>、<Ext href={SOURCES.medicare}>Medicare levy 减免</Ext>、<Ext href={SOURCES.mls}>医保附加税</Ext>、<Ext href={SOURCES.phi}>私保 rebate</Ext>、<Ext href={SOURCES.help}>学贷还款</Ext>、<Ext href={SOURCES.fito}>海外税抵免上限</Ext>、<Ext href={SOURCES.rental}>投资房费用</Ext>、<Ext href={SOURCES.psi}>PSI</Ext>、<Ext href={SOURCES.losses}>经营亏损</Ext>、<Ext href={SOURCES.smallBusiness}>小企业抵免</Ext>、<Ext href={SOURCES.assets}>设备折旧</Ext>。低收入抵免（LITO）的公式只查到二手资料。</p>

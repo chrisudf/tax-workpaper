@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { aboutOf, compute, fillingSheet, newAddresses, toCsv } from "../src/engine/index.ts";
 import { writeOff } from "../src/engine/assets.ts";
 import { borrowingDeduction, loanYears, mergeTxns } from "../src/engine/loans.ts";
+import { rollForward } from "../src/engine/roll.ts";
 import { RULES } from "../src/engine/rules.ts";
 import { helpRepayment, incomeTax, lito, medicareLevy, rebateAdjustment, tierOf } from "../src/engine/tax.ts";
 import { newPerson, newProperty, newWorkpaper, type Doc, type LoanSetup, type WorkItem, type Workpaper } from "../src/model.ts";
@@ -559,6 +560,66 @@ describe("person", () => {
     const w = alone((x) => { x.persons[0].hasAbnIncome = true; });
     settle(w, "a:abn:empty", "没有了");
     expect(compute(w).issues.at(-1)).toMatchObject({ key: "a:abn:empty", settled: "没有了" });
+  });
+});
+
+describe("next year", () => {
+  const work = (w: Partial<WorkItem>): WorkItem => ({ id: "w", kind: "other", note: "", amount: 0, workPct: 100, ...w });
+  it("carries people, properties, unfinished assets and borrowing costs over, and clears this year's figures", () => {
+    const w = paper([doc(f.agentLedger), doc(f.incomeStatement()), doc(f.depreciation), doc(f.boc()), doc(f.water), doc(f.rates({ period: "1 Apr 2026 - 30 Sep 2026" }))], (x) => {
+      x.dependants = 1;
+      x.properties[0].address = "7/9 Banksia Pl";
+      x.properties[0].manual = [{ id: "m", category: "gardening", amount: 100_00, status: "estimate", note: "" }];
+      x.properties[0].weeksRented = 52;
+      Object.assign(x.persons[0], { hasHelp: true, helpDebt: 9_000_00, manualSalary: { gross: 1, withheld: 0, rfb: 0, resc: 0 } });
+      x.persons[0].other = [{ id: "i", kind: "interest", note: "", amount: 10_00, status: "estimate" }];
+      x.persons[0].work = [work({ id: "old", kind: "equipment", amount: 2_000_00, date: "2024-06-30", lifeYears: 2 }), work({ id: "new", kind: "equipment", amount: 2_000_00, date: "2025-08-01", lifeYears: 4 }), work({ id: "u", kind: "union", amount: 500_00 })];
+    });
+    const alarms = compute(w).properties[0].assets[0].key;
+    w.properties[0].assetChoices = { [alarms]: "pool" };
+    const loan = compute(w).loans[0];
+    w.loans[loan.key] = { purpose: "property", propertyId: "h", deductiblePct: 100, borrowing: { total: 1_826_00, start: "2024-07-01", termYears: 30, claimed: 365_00 } };
+    w.settled = { x: { note: "ok", about: "" } };
+    const before = JSON.stringify(w);
+    const n = rollForward(w);
+    expect(JSON.stringify(w)).toBe(before);
+    expect(n).toMatchObject({ fy: 2027, dependants: 1, settled: {} });
+    // The loan statement and the depreciation report stay, and so does the rates notice that runs into the new year.
+    expect(n.docs.map((d) => d.parsed!.kind).sort()).toEqual(["depreciationSchedule", "loanStatement", "ratesNotice"]);
+    expect(n.persons[0]).toMatchObject({ name: "Alex Sample", hasHelp: true, other: [] });
+    expect([n.persons[0].helpDebt, n.persons[0].manualSalary]).toEqual([undefined, undefined]);
+    expect(n.persons[0].work.map((x) => x.id)).toEqual(["new"]);
+    expect(n.properties[0]).toMatchObject({ address: "7/9 Banksia Pl", shares: { a: 50, b: 50 }, manual: [], assetChoices: {}, carried: [{ label: "Install 5 electric smoke alarms", cost: 440_00, date: "2025-07-08", choice: "pool" }] });
+    expect(n.properties[0].weeksRented).toBeUndefined();
+    // Borrowing costs: $365 a year on $1,826 over five years, so two years are now used up.
+    expect(loan.closed).toBeUndefined();
+    expect(n.loans[loan.key].borrowing!.claimed).toBe(730_00);
+    // The pool is in its second year, and the borrowing costs in their third.
+    const lines = compute(n).properties[0].lines;
+    expect(lines.filter((l) => l.pool).map((l) => l.amount)).toEqual([134_06]);
+    expect(lines.filter((l) => l.category === "borrowing").map((l) => l.amount)).toEqual([365_00]);
+  });
+  it("drops what is finished: a property no longer let, an asset with nothing left, a year without rules", () => {
+    const w = paper([], (x) => {
+      x.properties[0].carried = [{ id: "c", label: "Old laptop desk", cost: 100_00, date: "2020-07-01", choice: "life", lifeYears: 2 }, { id: "d", label: "Deck", cost: 10_000_00, choice: "capitalWorks" }];
+      x.properties.push({ ...newProperty("s", x.persons), address: "1 Sold St", availableTo: "2026-03-01" });
+    });
+    const n = rollForward(w);
+    expect(n.properties.map((p) => p.id)).toEqual(["h"]);
+    expect(n.properties[0].carried!.map((c) => c.id)).toEqual(["d"]);
+    expect(() => rollForward(n)).toThrow("2028");
+  });
+  it("opens next year's ABN pool and deferred loss with this year's closing figures", () => {
+    const w = paper([doc(f.incomeStatement())], (x) => {
+      x.persons = [x.persons[0]]; x.properties = [];
+      x.persons[0].hasAbnIncome = true;
+      x.persons[0].abn = { activity: "Design", gstRegistered: false, income: [{ id: "i", client: "A", amount: 1_000_00, gst: false, via: "invoice", withheld: 0 }], expenses: [], poolOpening: 30_000_00, priorLoss: 0, instalments: 500_00, lossTest: "none", results: true };
+    });
+    const abn = compute(w).persons[0].abn!;
+    const n = rollForward(w).persons[0].abn!;
+    // $30,000 is above the instant write-off limit, so 30% comes off and $21,000 stays in the pool.
+    expect(abn.poolClosing).toBe(21_000_00);
+    expect(n).toEqual({ activity: "Design", gstRegistered: false, income: [], expenses: [], instalments: 0, poolOpening: abn.poolClosing, priorLoss: abn.deferred });
   });
 });
 

@@ -54,6 +54,8 @@ export interface AbnResult {
   deferred: Cents;
   /** What goes into taxable income. */
   counted: Cents;
+  /** What is left in the small business pool after this year's deduction: next year's opening balance. */
+  poolClosing: Cents;
   smallBusinessIncome: Cents; withheld: Cents; instalments: Cents;
   rows: AbnRow[];
 }
@@ -277,7 +279,7 @@ export function computeAbn(abn: Abn, r: YearRules, ctx: {
   }
   if (smallBusinessIncome) row(OFFSET, "Small business income tax offset – Net small business income (from sole trading activities)", "小企业抵免用的净收入", smallBusinessIncome, accounting ? `经营净额加回会计和报税费 ${money(accounting)}` : "经营净额", "estimate");
 
-  return { psi: t.psi, topShare: t.topShare, topClient: t.topClient, turnover, gstCollected, gstCredits, lines, denied, psiNet, businessNet, net, deferred, counted, smallBusinessIncome, withheld, instalments: abn.instalments, rows };
+  return { psi: t.psi, topShare: t.topShare, topClient: t.topClient, turnover, gstCollected, gstCredits, lines, denied, psiNet, businessNet, net, deferred, counted, poolClosing: lowPool ? 0 : pool - Math.round(abn.poolOpening * 0.3) - sum(pooled.map((a) => Math.round(a.business * 0.15))), smallBusinessIncome, withheld, instalments: abn.instalments, rows };
 }
 
 const psiField = (k: AbnExpenseKind) => (k === "associatePrincipal" ? "Deductions for payments to associates for principal work" : "Total amount of other deductions against PSI");
