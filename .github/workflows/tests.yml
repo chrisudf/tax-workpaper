@@ -27,4 +27,4 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: The built page must keep its Content-Security-Policy
-        run: grep -q "connect-src 'self'" dist/index.html
+        run: grep -qE "connect-src ('|&#39;)self('|&#39;);" dist/index.html
