@@ -48,6 +48,9 @@ export const agentLedger = [[
   "Total Receipts 540.00", "Less Expenses -550.00", "Less Payments made on behalf of owner -120.00",
   "Less Commission on rental receipts %6.0 (Inc GST) -33.00", "Less Commission & Management -33.00",
 ]];
+/** The ledger with more expense rows, each [label, amount paid]; `expenses` is the new "Less Expenses" total. */
+export const agentLedgerWith = (rows: [string, string][], expenses: string) => [agentLedger[0].flatMap((l) =>
+  l.startsWith("Total Receipts") ? [...rows.map(([label, paid], i) => `10-07-25 P30${i} ${label} ${paid} 0.00 0.00 ${paid} 0.00`), l] : [l.startsWith("Less Expenses") ? `Less Expenses -${expenses}` : l])];
 export const stGeorge = [[
   "St.George Bank", "Loan Acct Number S411 1112223 00", "BSB/Acct ID No. 114-911 111222300", "Statement Start Date 01/07/2025", "Statement End Date 30/11/2025",
   "300,000.00 + $2,000.00 + 350.00 - 302,350.00 = 0.00",

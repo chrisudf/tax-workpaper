@@ -1,5 +1,5 @@
 import type { AgentStatement, AssetChoice, Cents, Doc, Parsed, Period, Property, RentalCategory, Status, Workpaper } from "../model.ts";
-import { addDays, addressKey, daysBetween, matchAddress, maxDate, minDate, money, showDate, showPeriod, sum, uncovered } from "../util.ts";
+import { addDays, addMonths, addressKey, daysBetween, matchAddress, maxDate, minDate, money, showDate, showPeriod, sum, uncovered } from "../util.ts";
 import { RENTAL } from "./categories.ts";
 import { borrowingDeduction, topUpOf, type LoanYear } from "./loans.ts";
 import type { YearRules } from "./rules.ts";
@@ -8,8 +8,10 @@ import type { YearRules } from "./rules.ts";
 export interface Issue { key: string; level: "fix" | "check" | "info"; title: string; detail: string; propertyId?: string; personId?: string }
 export interface Line { category: RentalCategory; label: string; amount: Cents; status: Status; source: string }
 export interface AssetQuestion { key: string; label: string; amount: Cents; choice?: AssetChoice; canImmediate: boolean; canPool: boolean }
+/** A row on an agent's statement that no category word matched. `picked` = the user has said what it is. */
+export interface GuessedLine { key: string; label: string; amount: Cents; category: RentalCategory; picked: boolean }
 export interface PropertyResult {
-  property: Property; lines: Line[]; assets: AssetQuestion[]; loans: LoanYear[]; gaps: Period[];
+  property: Property; lines: Line[]; assets: AssetQuestion[]; guessed: GuessedLine[]; loans: LoanYear[]; gaps: Period[];
   income: Cents; expenses: Cents; net: Cents;
   share: Record<string, Cents>;
 }
@@ -39,6 +41,8 @@ function unique<T extends Doc>(docs: T[], id: (d: T) => string): { kept: T[]; dr
 }
 const overlaps = (a: Period, b: Period) => a.from <= b.to && b.from <= a.to;
 const within = (a: Period, b: Period) => a.from >= b.from && a.to <= b.to;
+/** From this size on, a bill filed under repairs is asked about even when its wording sounds like a repair. */
+const ASK_REPAIRS = 1_000_00;
 
 export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r: YearRules): { result: PropertyResult; issues: Issue[] } {
   const lines: Line[] = [];
@@ -74,16 +78,29 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
   }
   for (const d of agentDup) issue("info", `agentdup:${d.id}`, "中介报表重复", `${d.name} 和另一份内容相同，只算一次。`);
   const topShare = Math.max(0, ...Object.values(p.shares)) / 100;
+  const guessed: GuessedLine[] = [];
+  const open: string[] = [];
   for (const d of agents) {
     d.parsed.lines.forEach((l, i) => {
-      if (!l.capital) return add(l.category, l.label, l.amount, "verified", d.name);
       const key = `${d.id}:${i}`;
+      const picked = p.lineCategory?.[key];
+      const category = picked ?? l.category;
+      const unsure = !!l.guessed && !picked;
+      if (l.guessed) guessed.push({ key, label: l.label, amount: l.amount, category, picked: !!picked });
+      // "Replaced" and a large bill are as likely to mean a new asset as a repair, whatever else the label says.
+      const ask = l.capital || (category === "repairs" && (l.amount >= ASK_REPAIRS || /replac|upgrad/i.test(l.label)));
+      if (!ask) {
+        if (unsure) open.push(`${l.label} ${money(l.amount)}`);
+        return add(category, l.label, l.amount, unsure ? "review" : "verified", unsure ? `${d.name}（没认出类别，先算作维修）` : d.name);
+      }
       const choice = p.assetChoices[key];
+      // Answering the repair-or-asset question settles what the row is.
+      if (unsure && !choice) open.push(`${l.label} ${money(l.amount)}`);
       // The thresholds apply to what each owner paid for their own interest in the asset.
       const q: AssetQuestion = { key, label: l.label, amount: l.amount, canImmediate: l.amount * topShare <= 300_00, canPool: l.amount * topShare < 1_000_00, ...(choice && { choice }) };
       assets.push(q);
       if (!choice) {
-        issue("fix", `asset:${key}`, `「${l.label}」${money(l.amount)} 是维修还是新资产？`, "修好坏掉的东西是维修，当年全额抵扣；新装或整件更换是资产，要折旧。选好之前这笔不计入。");
+        issue("fix", `asset:${key}`, `「${l.label}」${money(l.amount)} 是维修还是新资产？`, `修好坏掉的东西是维修，当年全额抵扣；新装或整件更换是资产，要折旧。${l.capital ? "" : `这笔${l.amount >= ASK_REPAIRS ? `超过 ${money(ASK_REPAIRS)}` : "写的是更换"}，所以要问一下。`}选好之前这笔不计入。`);
       } else if (choice === "repair") add("repairs", l.label, l.amount, "review", `${d.name}（按维修处理）`);
       else if (choice === "immediate" && q.canImmediate) add("declineInValue", `${l.label}（当年全额）`, l.amount, "review", `${d.name}（每位业主的份额不超过 $300）`);
       else if (choice === "pool" && q.canPool) add("declineInValue", `${l.label}（低值资产池，首年 18.75%）`, Math.round(l.amount * 0.1875), "review", d.name);
@@ -93,6 +110,8 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
       else if (choice !== "exclude") issue("fix", `assetlimit:${key}`, `「${l.label}」超过了这种处理方式的金额上限`, "这笔没有计入，请换一种处理方式。");
     });
   }
+  if (open.length) issue("check", "guessed", `${open.length} 笔费用没认出类别，先算作维修`,
+    `${open.join("、")}。抵扣总额不受影响，但 myTax 要按栏目填，土地税、电费这类也不是维修。请在这处房的“没认出类别的费用”里逐笔选。`);
   if (!agents.length && !manualHas("rent")) issue("fix", "norent", "没有租金收入", "请上传中介的财年报表（Financial year / Income & Expenditure statement），自己管理的就在手动行里填。");
   else if (agents.length) {
     const gaps = uncovered(rented, agents.map((d) => d.parsed.period));
@@ -233,6 +252,10 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
 
   for (const m of p.manual) add(m.category, m.note || RENTAL[m.category].zh, m.amount, m.status, "手动填写");
 
+  // Fixing damage that was already there at purchase is part of the price paid, not a repair.
+  if (p.availableFrom && p.availableFrom > addMonths(year.from, -12) && (assets.length || lines.some((l) => l.category === "repairs" && l.amount > 0)))
+    issue("check", "initial", "刚开始出租的房子：维修里有没有买来时就有的毛病？", `${showDate(p.availableFrom)} 才开始出租。买房时已经存在的损坏或老化，修理费算买入成本（initial repairs），不能当年抵扣，卖房时计入成本。有这种情况，就用手动行在“维修保养”里填负数扣掉，或者在上面把那一笔选成“不报”。`);
+
   // --- Totals ------------------------------------------------------------------------------------------------------
   const shareTotal = sum(Object.values(p.shares));
   if (!shareTotal) issue("fix", "shares", "还没填产权比例", "按产权证（title）上的比例填。只在一个人名下的房子，亏损只能算在那个人身上，不能两个人平分。");
@@ -243,7 +266,7 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
   const net = income - expenses;
   return {
     result: {
-      property: p, lines, assets, loans: mine, gaps, income, expenses, net,
+      property: p, lines, assets, guessed, loans: mine, gaps, income, expenses, net,
       share: Object.fromEntries(wp.persons.map((x) => [x.id, Math.round((net * (p.shares[x.id] ?? 0)) / 100)])),
     },
     issues,

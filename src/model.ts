@@ -29,7 +29,11 @@ export interface LevyNotice {
 export interface WaterBill {
   kind: "waterBill"; address: string; period: Period; issued: ISODate; current: Cents; total: Cents;
 }
-export interface AgentLine { date?: ISODate; label: string; category: RentalCategory; amount: Cents; capital?: boolean }
+export interface AgentLine {
+  date?: ISODate; label: string; category: RentalCategory; amount: Cents; capital?: boolean;
+  /** No known word in the label: the category is repairs only because most such rows are. */
+  guessed?: boolean;
+}
 export interface AgentStatement {
   kind: "agentStatement"; address: string; period: Period; lines: AgentLine[];
   /** Totals printed on the statement, used to prove that every line was read. */
@@ -134,6 +138,8 @@ export interface Property {
   manual: ManualLine[];
   /** key = doc id + ":" + line index */
   assetChoices: Record<string, AssetChoice>;
+  /** Same key. The category the user picked for an agent's row whose label was not recognised. */
+  lineCategory?: Record<string, RentalCategory>;
 }
 export interface LoanSetup {
   purpose: "unset" | "property" | "private" | "shares";

@@ -103,6 +103,8 @@ function Loan({ l, all, wp, edit }: { l: LoanYear; all: LoanYear[] } & Pick<Step
   );
 }
 
+/** What an agent can have paid for the owner. Interest, borrowing costs and depreciation never come from an agent. */
+const SPENT = RENTAL_ORDER.filter((c) => !RENTAL[c].income && !["borrowing", "interest", "declineInValue", "capitalWorks"].includes(c));
 const CHOICES: [AssetChoice, string][] = [
   ["repair", "维修：当年全额"], ["immediate", "小额资产：当年全额"], ["pool", "低值资产池：首年 18.75%"], ["capitalWorks", "结构改造：每年 2.5%"], ["exclude", "不报，或折旧报告已经包含"],
 ];
@@ -135,6 +137,18 @@ function PropertyCard({ p, wp, set, edit, label }: { p: PropertyResult; set: (f:
               onChange={(v) => set((x) => { if (v) x.assetChoices[a.key] = v as AssetChoice; else delete x.assetChoices[a.key]; })} /></div>
         </div>
       ))}
+
+      {p.guessed.length > 0 && (
+        <div className="callout">
+          <b>没认出类别的费用</b>
+          <p className="hint">中介报表上的名字对不上任何栏目，先算作维修。抵扣总额不变，但 myTax 要按栏目填。</p>
+          {p.guessed.map((g) => (
+            <div className="row" key={g.key}><span>{g.label} {money(g.amount)}</span>
+              <Select<RentalCategory | ""> label={`${g.label} 的栏目`} value={g.picked ? g.category : ""} options={[["", "还没选（先算作维修）"], ...SPENT.map((c): [RentalCategory, string] => [c, RENTAL[c].zh])]}
+                onChange={(v) => set((x) => { const m = (x.lineCategory ??= {}); if (v) m[g.key] = v; else delete m[g.key]; })} /></div>
+          ))}
+        </div>
+      )}
 
       <table className="lines">
         <thead><tr><th>栏目（整处物业，100%）</th><th>状态</th><th className="r">金额</th></tr></thead>

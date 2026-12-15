@@ -71,6 +71,10 @@ describe("readDocument", () => {
       ["rent", 500_00, false], ["repairs", 110_00, false], ["otherRent", 40_00, false], ["repairs", 440_00, true], ["water", 120_00, false], ["agentFees", 33_00, false],
     ]);
   });
+  it("tells land tax and power from repairs, and says which rows it could only guess", () => {
+    const s = read(f.agentLedgerWith([["Land Tax", "2,000.00"], ["Electricity account", "90.00"], ["Unblock drain", "180.00"], ["J Smith inv 4411", "250.00"], ["Replaced cooktop", "1,800.00"]], "4,870.00"));
+    expect(s.lines.slice(5, 10).map((l: any) => [l.category, !!l.guessed])).toEqual([["landTax", false], ["sundry", false], ["repairs", false], ["repairs", true], ["repairs", true]]);
+  });
   it("refuses an agent statement when a row is missing", () => {
     const broken = [f.agentLedger[0].filter((l) => !l.includes("leaking tap"))];
     expect(readDocument(broken).problem).toContain("合计对不上");

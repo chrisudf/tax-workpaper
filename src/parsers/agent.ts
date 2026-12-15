@@ -3,6 +3,7 @@ import { auDate, cents, sum } from "../util.ts";
 import { AMT, need } from "./find.ts";
 
 const CATEGORY: [RegExp, RentalCategory][] = [
+  [/land tax/i, "landTax"],
   [/water|urban utilities|sewer/i, "water"],
   [/advert|marketing/i, "advertising"],
   [/letting|lease renewal|renewal fee|management|commission|administration|admin fee|inspection/i, "agentFees"],
@@ -13,16 +14,20 @@ const CATEGORY: [RegExp, RentalCategory][] = [
   [/council|rates/i, "councilRates"],
   [/body corp|strata|levy|levies/i, "bodyCorporate"],
   [/tribunal|legal|qcat/i, "legal"],
-  [/postage|petties|sundry/i, "sundry"],
+  [/postage|petties|sundry|electricity|gas (bill|account|usage|supply)|bank (fee|charge)|compliance|safety check/i, "sundry"],
+  [/repair|\bfix|leak|unblock|blocked|plumb|electrician|handyman|maintenance|locksmith|glaz|service call|call ?out/i, "repairs"],
 ];
-export const categorise = (label: string): RentalCategory => CATEGORY.find(([re]) => re.test(label))?.[1] ?? "repairs";
+const known = (label: string) => CATEGORY.find(([re]) => re.test(label))?.[1];
+/** Most rows that match nothing are tradespeople's jobs, so repairs is the guess; the engine asks about it. */
+export const categorise = (label: string): RentalCategory => known(label) ?? "repairs";
 /** Words that suggest a new or replacement asset instead of a repair. */
 const looksCapital = (label: string) =>
   /\binstall|\bnew\b|\bsupply\b|air ?con|hot water (system|unit)|dishwasher|\boven\b|carpet|blinds|renovat|replace\w* (the )?(fence|roof|kitchen|bathroom)/i.test(label);
 
 const expense = (label: string, amount: number, date?: string): AgentLine => {
   const category = categorise(label);
-  return { label, amount, category, ...(date && { date }), ...(category === "repairs" && looksCapital(label) && { capital: true }) };
+  const capital = category === "repairs" && looksCapital(label);
+  return { label, amount, category, ...(date && { date }), ...(capital && { capital }), ...(!capital && !known(label) && { guessed: true }) };
 };
 const isIncome = (l: AgentLine) => l.category === "rent" || l.category === "otherRent";
 

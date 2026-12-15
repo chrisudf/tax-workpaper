@@ -208,6 +208,31 @@ describe("property", () => {
     w.properties[0].shares = { a: 100, b: 0 };
     expect(total(with_("immediate"), "declineInValue")).toBe(0);
   });
+  it("asks about a large or 'replaced' repair, and keeps a guessed category open until someone picks one", () => {
+    const d = doc(f.agentLedgerWith([["Replaced cooktop", "1,800.00"], ["Land Tax", "2,000.00"], ["J Smith inv 4411", "250.00"], ["Repair roof after storm", "3,000.00"]], "7,600.00"));
+    const w = paper([d], (x) => { x.properties[0].address = "7/9 Banksia Pl"; });
+    const r = compute(w).properties[0];
+    expect(r.assets.map((a) => a.label)).toEqual(["Install 5 electric smoke alarms", "Replaced cooktop", "Repair roof after storm"]);
+    expect([total(w, "landTax"), total(w, "repairs")]).toEqual([2_000_00, 110_00 + 250_00]);
+    expect(r.lines.find((l) => l.label === "J Smith inv 4411")).toMatchObject({ status: "review" });
+    const guess = compute(w).issues.find((i) => i.key === "h:guessed")!;
+    expect(guess.title).toContain("2 笔");
+    const [cooktop, smith] = r.guessed;
+    w.properties[0].lineCategory = { [smith.key]: "gardening" };
+    w.properties[0].assetChoices = { [cooktop.key]: "repair" };
+    expect(keys(w)).not.toContain("h:guessed");
+    expect([total(w, "gardening"), total(w, "repairs")]).toEqual([250_00, 110_00 + 1_800_00]);
+    expect(compute(w).properties[0].lines.find((l) => l.label === "J Smith inv 4411")).toMatchObject({ status: "verified" });
+    // Told that the cooktop row is not a repair at all, there is nothing left to ask about it.
+    w.properties[0].lineCategory[cooktop.key] = "sundry";
+    expect(compute(w).properties[0].assets.map((a) => a.label)).not.toContain("Replaced cooktop");
+  });
+  it("reminds the owner of a newly let property about repairs to damage that was there at purchase", () => {
+    const w = paper([doc(f.agentLedger)], (x) => { x.properties[0].address = "7/9 Banksia Pl"; });
+    expect(keys(w)).not.toContain("h:initial");
+    w.properties[0].availableFrom = "2024-09-01";
+    expect(keys(w, "check")).toContain("h:initial");
+  });
   it("takes last year's premium from a renewal notice sent in the last quarter", () => {
     expect(total(paper([doc(f.insurance())]), "insurance")).toBe(1_100_00);
     expect(total(paper([doc(f.insurance("5 August 2025"))]), "insurance")).toBe(1_200_00);
