@@ -308,7 +308,8 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
       issue("check", `redraw:${l.key}:${t.date}:${t.amount}`, tr(`${l.key} 在 ${showDate(t.date)} 又提了 ${money(t.amount)}`, `${l.key} had a further drawing of ${money(t.amount)} on ${showDate(t.date)}`), tr("这笔钱提出来之后没有直接付给投资房的话，对应的利息不能抵扣，要把可抵比例调低。", "If this money was not paid straight to the rental property after it was drawn, the interest on it cannot be deducted and the share used for investment has to be lowered."));
     const top = topUpOf(l, mine);
     if (top) {
-      const facts = tr(`${l.key} 在 ${showDate(l.opened!)} 放款 ${money(l.drawn)}，还清 ${top.old.key} 用了 ${money(top.old.payout)}。`, `${l.key} was drawn on ${showDate(l.opened!)} for ${money(l.drawn)}, and ${money(top.old.payout)} of it paid out ${top.old.key}.`);
+      const back = top.old.refunded ? tr(`（另外多还的 ${money(top.old.refunded)} 已扣除，那是退给你的钱）`, ` (the ${money(top.old.refunded)} overpaid on top is left out, as it is yours to get back)`) : "";
+      const facts = tr(`${l.key} 在 ${showDate(l.opened!)} 放款 ${money(l.drawn)}，还清 ${top.old.key} 用了 ${money(top.old.payout)}${back}。`, `${l.key} was drawn on ${showDate(l.opened!)} for ${money(l.drawn)}, and ${money(top.old.payout)} of it paid out ${top.old.key}${back}.`);
       const use = l.setup.topUpUse;
       const now = l.setup.deductiblePct;
       if (!use) issue("fix", `topup:${l.key}`, tr(`转贷时多借了 ${money(top.extra)}，花在哪里？`, `Where did the extra ${money(top.extra)} borrowed in the refinance go?`), tr(`${facts}ATO 看的是这笔钱放款之后直接付给了谁。请在贷款那一栏选用途。`, `${facts} The ATO looks at who this money was paid to straight after it was drawn. Choose what it was used for in the loan's section.`));

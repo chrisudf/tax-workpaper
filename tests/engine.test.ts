@@ -159,6 +159,22 @@ describe("loans", () => {
     expect(use("works", 100)).toEqual([`h:topuppct:${boc}`, `h:works:${boc}`]);
     expect(use("works", 82.8)).toEqual([`h:works:${boc}`]);
   });
+  it("leaves an overpayment the bank hands back out of the payout, so the extra borrowing is not understated", () => {
+    const old = doc([f.stGeorge[0].flatMap((l) => l.includes("+ 350.00 -") ? ["300,000.00 + $2,000.00 + 20,350.00 - 322,350.00 = 0.00"]
+      : l === "20 Nov 2025 LOAN REPAYMENT 300,350.00 0.00" ? ["20 Nov 2025 LOAN REPAYMENT 320,350.00 20,000.00 CR", "21 Nov 2025 REFUND 20,000.00 0.00"] : [l])]);
+    const next = doc(f.boc({ from: "20251120", to: "20260630", rows: ["251121 251121 0017 -320,350.00 0.00 0.00 -320,350.00"] }));
+    const set = { purpose: "property" as const, propertyId: "h", deductiblePct: 100 };
+    const w = paper([old, next], (x) => { x.loans = { "St.George 111222300": set, "Bank of China 100000000000001": set }; });
+    const c = compute(w);
+    expect(c.loans.find((l) => l.lender === "St.George")).toMatchObject({ closed: "2025-11-20", payout: 300_350_00, refunded: 20_000_00 });
+    const i = c.issues.find((x) => x.key.startsWith("h:topup:"))!;
+    expect(i.title).toContain("$20,000.00");
+    expect(i.detail).toContain("$300,350.00");
+    // Still in credit at the end of the statement: not handed back yet, but not part of the payout either.
+    (old.parsed as any).txns.pop();
+    (old.parsed as any).closing = -20_000_00;
+    expect(compute(w).loans.find((l) => l.lender === "St.George")).toMatchObject({ payout: 300_350_00, refunded: 20_000_00 });
+  });
   it("asks where the money went when a loan is drawn on again, under any name", () => {
     const w = paper([doc(f.stGeorgeWithdrawal)], (x) => { x.loans = { "St.George 111222300": { purpose: "property", propertyId: "h", deductiblePct: 100 } }; });
     const i = compute(w).issues.find((x) => x.key.startsWith("h:redraw:"))!;
