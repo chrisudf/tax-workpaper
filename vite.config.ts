@@ -18,5 +18,5 @@ export default defineConfig({
   base: "./",
   plugins: [react(), csp],
   build: { target: "es2023", chunkSizeWarningLimit: 900 },
-  test: { include: ["tests/**/*.test.ts"] },
+  test: { include: ["tests/**/*.test.{ts,tsx}"] },
 });

@@ -29,7 +29,7 @@
 ```sh
 npm ci
 npm run dev      # http://127.0.0.1:8181
-npm test
+npm test         # 引擎和解析器，加上在模拟浏览器里走一遍六个步骤（tests/ui.test.tsx）
 npm run build    # 类型检查 + 打包到 dist/
 node scripts/read.ts <PDF 或文件夹>   # 看解析器从真实文件读到什么
 node scripts/dump.ts <PDF 或文件夹> <输出文件夹>   # 看逐行文字，写新解析器时用
