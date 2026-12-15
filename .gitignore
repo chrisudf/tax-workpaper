@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+# Real tax documents never belong in this repository.
+private/
+*.pdf
+*.taxwork.json
