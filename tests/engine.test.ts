@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { compute, fillingSheet, newAddresses, toCsv } from "../src/engine/index.ts";
+import { aboutOf, compute, fillingSheet, newAddresses, toCsv } from "../src/engine/index.ts";
 import { borrowingDeduction, loanYears, mergeTxns } from "../src/engine/loans.ts";
 import { RULES } from "../src/engine/rules.ts";
 import { incomeTax, lito, medicareLevy, rebateAdjustment, tierOf } from "../src/engine/tax.ts";
-import { newPerson, newProperty, newWorkpaper, type Doc, type WorkItem, type Workpaper } from "../src/model.ts";
+import { newPerson, newProperty, newWorkpaper, type Doc, type LoanSetup, type WorkItem, type Workpaper } from "../src/model.ts";
 import { readDocument } from "../src/parsers/index.ts";
 import { addressKey, auDate, cents, matchAddress, uncovered } from "../src/util.ts";
 import * as f from "./fixtures.ts";
@@ -26,6 +26,7 @@ function paper(docs: Doc[], edit: (w: Workpaper) => void = () => {}): Workpaper 
   return w;
 }
 const keys = (w: Workpaper, level?: string) => compute(w).issues.filter((i) => !level || i.level === level).map((i) => i.key);
+const settle = (w: Workpaper, key: string, note: string) => { w.settled[key] = { note, about: aboutOf(compute(w).issues.find((i) => i.key === key)!) }; };
 const total = (w: Workpaper, c: string) => compute(w).properties[0].lines.filter((l) => l.category === c).reduce((a, l) => a + l.amount, 0);
 
 describe("helpers", () => {
@@ -128,8 +129,26 @@ describe("loans", () => {
     w.loans = { "St.George 111222300": { purpose: "property", propertyId: "h", deductiblePct: 100 }, "Bank of China 100000000000001": { purpose: "property", propertyId: "h", deductiblePct: 80 } };
     expect(total(w, "interest")).toBe(2_000_00 + 1_200_00);
     expect(total(w, "sundry")).toBe(350_00);
-    expect(keys(w, "check")).toContain("h:topup:Bank of China 100000000000001");
+    const boc = "Bank of China 100000000000001";
+    expect(keys(w, "fix")).toContain(`h:topup:${boc}`);
     expect(keys(w)).not.toContain("h:loanchain");
+    // 350,000 drawn, 300,350 to pay out the old loan: 85.8% of it replaced the old loan.
+    const use = (topUpUse: LoanSetup["topUpUse"], deductiblePct: number) => { Object.assign(w.loans[boc], { topUpUse, deductiblePct }); return keys(w).filter((k) => /:(topup|works)/.test(k)); };
+    expect(use("works", 100)).toEqual([`h:works:${boc}`]);
+    expect(use("debt", 100)).toEqual([`h:topupdebt:${boc}`]);
+    expect(use("savings", 100)).toEqual([`h:topuppct:${boc}`]);
+    expect(use("private", 100)).toEqual([`h:topuppct:${boc}`]);
+    expect(use("private", 85.8)).toEqual([]);
+    expect(use("mixed", 100)).toEqual([`h:topuppct:${boc}`, `h:works:${boc}`]);
+    expect(use("mixed", 93)).toEqual([`h:works:${boc}`]);
+    expect(use("other", 100)).toEqual([`h:topuppct:${boc}`, `h:topupother:${boc}`]);
+    expect(use("other", 85.8)).toEqual([`h:topupother:${boc}`]);
+    // The old loan was 20% private: 68.7% without the extra, 82.8% with all of it.
+    w.loans["St.George 111222300"].deductiblePct = 80;
+    expect(use("private", 85.8)).toEqual([`h:topuppct:${boc}`]);
+    expect(use("private", 68.7)).toEqual([]);
+    expect(use("works", 100)).toEqual([`h:topuppct:${boc}`, `h:works:${boc}`]);
+    expect(use("works", 82.8)).toEqual([`h:works:${boc}`]);
   });
   it("flags the time between two loans when nothing covers it", () => {
     const w = paper([doc(f.stGeorge)], (x) => { x.loans = { "St.George 111222300": { purpose: "property", propertyId: "h", deductiblePct: 100 } }; });
@@ -166,6 +185,15 @@ describe("property", () => {
     const w = paper([doc(pages)]);
     expect(total(w, "rent")).toBe(0);
     expect(keys(w, "fix").some((k) => k.startsWith("h:agentperiod"))).toBe(true);
+  });
+  it("reopens a settled gap when another bill goes missing, and keeps the old note", () => {
+    const w = paper([doc(f.rates()), doc(f.rates({ period: "1 Oct 2025 - 31 Dec 2025" })), doc(f.rates({ period: "1 Jan 2026 - 31 Mar 2026" }))]);
+    const gap = () => compute(w).issues.find((i) => i.key === "h:gap:councilRates")!;
+    settle(w, "h:gap:councilRates", "第四期在路上");
+    expect(gap().settled).toBe("第四期在路上");
+    w.docs.shift();
+    expect(gap()).toMatchObject({ before: "第四期在路上" });
+    expect(gap().settled).toBeUndefined();
   });
   it("leaves a new asset out until it is classified, then applies the choice", () => {
     const d = doc(f.agentLedger);
@@ -295,14 +323,16 @@ describe("person", () => {
   });
   it("groups unknown files, and asks again when another one arrives", () => {
     const menu = (id: string): Doc => ({ id, name: `${id}.pdf`, hash: id, pages: 1, ...readDocument([["A restaurant menu with many dishes and no tax in it"]]) });
-    const w = alone((x) => { x.docs.push(menu("m1"), menu("m2")); x.settled = { "unread:2": "无关" }; });
+    const w = alone((x) => { x.docs.push(menu("m1"), menu("m2")); });
+    settle(w, "unread", "无关");
     expect(compute(w).issues.filter((i) => i.key.startsWith("unread"))).toHaveLength(1);
-    expect(compute(w).issues.find((i) => i.key === "unread:2")!.settled).toBe("无关");
+    expect(compute(w).issues.find((i) => i.key === "unread")!.settled).toBe("无关");
     w.docs.push(menu("m3"));
-    expect(compute(w).issues.find((i) => i.key === "unread:3")!.settled).toBeUndefined();
+    expect(compute(w).issues.find((i) => i.key === "unread")).toMatchObject({ before: "无关" });
   });
   it("moves a settled issue to the end and keeps the note", () => {
-    const w = alone((x) => { x.persons[0].hasAbnIncome = true; x.settled = { "a:abn": "没有了" }; });
+    const w = alone((x) => { x.persons[0].hasAbnIncome = true; });
+    settle(w, "a:abn", "没有了");
     expect(compute(w).issues.at(-1)).toMatchObject({ key: "a:abn", settled: "没有了" });
   });
 });

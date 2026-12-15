@@ -110,13 +110,15 @@ export interface LoanSetup {
   propertyId?: string; deductiblePct: number;
   borrowing?: { total: Cents; start: ISODate; termYears: number; claimed: Cents };
   borrowingNone?: boolean;
+  /** Where the money went when this loan was drawn for more than the one it replaced. */
+  topUpUse?: "works" | "debt" | "mixed" | "other" | "savings" | "private";
 }
 export interface Workpaper {
   version: 1; fy: number; dependants: number;
   persons: Person[]; properties: Property[]; docs: Doc[];
   loans: Record<string, LoanSetup>;
-  /** Issue key -> the user's note on why it is settled. */
-  settled: Record<string, string>;
+  /** Issue key -> why the user let it pass, and the exact wording they let pass. New facts change the wording and reopen it. */
+  settled: Record<string, { note: string; about: string }>;
 }
 
 export const newPerson = (id: string, name: string): Person => ({ id, name, ageBand: "under65", work: [], other: [] });

@@ -1,7 +1,7 @@
 import type { AgentStatement, AssetChoice, Cents, Doc, Parsed, Period, Property, RentalCategory, Status, Workpaper } from "../model.ts";
 import { addDays, addressKey, daysBetween, matchAddress, maxDate, minDate, money, showDate, showPeriod, sum, uncovered } from "../util.ts";
 import { RENTAL } from "./categories.ts";
-import { borrowingDeduction, type LoanYear } from "./loans.ts";
+import { borrowingDeduction, topUpOf, type LoanYear } from "./loans.ts";
 import type { YearRules } from "./rules.ts";
 
 /** fix = the result is wrong or incomplete until this is settled; check = a person has to decide; info = good to know. */
@@ -201,12 +201,28 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
     if (l.missing.length) issue("fix", `loangap:${l.key}`, `${l.key} 缺对账单`, `缺 ${l.missing.map(showPeriod).join("、")}，利息可能少算。`);
     if (l.interestMismatch) issue("check", `loandiff:${l.key}`, `${l.key} 的两个利息数字不一样`, `银行打印的财年合计是 ${money(l.interestMismatch.stated)}，逐笔相加是 ${money(l.interestMismatch.rows)}。目前用银行的合计。`);
     for (const t of l.laterDraws)
-      issue("check", `redraw:${l.key}:${t.date}`, `${l.key} 在 ${showDate(t.date)} 又提了 ${money(t.amount)}`, "提款如果用在私人用途，对应的利息不能抵扣，要把可抵比例调低。");
-    // Refinancing for more than the old payout: the extra is only deductible if it was used to earn income.
-    const old = mine.filter((o) => o !== l && o.closed && l.opened && daysBetween(o.closed, l.opened) > -10 && daysBetween(o.closed, l.opened) <= 60).at(-1);
-    if (old && l.drawn - old.payout > Math.max(1_000_00, l.drawn * 0.005))
-      issue("check", `topup:${l.key}`, `转贷时多借了 ${money(l.drawn - old.payout)}`,
-        `${l.key} 放款 ${money(l.drawn)}，还清 ${old.key} 用了 ${money(old.payout)}。多出来的钱如果花在私人用途或自住房，这部分利息不能抵扣，可抵比例约 ${((old.payout / l.drawn) * 100).toFixed(1)}%。花在这处投资房上就可以全抵。`);
+      issue("check", `redraw:${l.key}:${t.date}:${t.amount}`, `${l.key} 在 ${showDate(t.date)} 又提了 ${money(t.amount)}`, "这笔钱提出来之后没有直接付给投资房的话，对应的利息不能抵扣，要把可抵比例调低。");
+    const top = topUpOf(l, mine);
+    if (top) {
+      const facts = `${l.key} 在 ${showDate(l.opened!)} 放款 ${money(l.drawn)}，还清 ${top.old.key} 用了 ${money(top.old.payout)}。`;
+      const use = l.setup.topUpUse;
+      const now = l.setup.deductiblePct;
+      if (!use) issue("fix", `topup:${l.key}`, `转贷时多借了 ${money(top.extra)}，花在哪里？`, `${facts}ATO 看的是这笔钱放款之后直接付给了谁。请在贷款那一栏选用途。`);
+      else {
+        const limit = use === "works" || use === "debt" || use === "mixed" ? top.maxPct : top.keepPct;
+        const why = {
+          works: "旧贷款本来就有一部分不能抵，转贷之后还是不能抵。", debt: "旧贷款本来就有一部分不能抵，转贷之后还是不能抵。",
+          mixed: "多借的钱只有花在这处投资房上的那部分能抵。", other: "多借的钱花在另一处投资房上，利息要算到那一处。",
+          savings: "补回以前花掉的积蓄，一般不算用在投资房上。", private: "花在私人用途或自住房上的部分不能抵。",
+        }[use];
+        if (now > limit || (use === "mixed" && now === limit)) issue("fix", `topuppct:${l.key}`, `${l.key} 的可抵比例要调低`, `${facts}${why}可抵比例${use === "mixed" ? "应该低于" : "最多约"} ${limit}%，现在填的是 ${now}%。`);
+        if (use === "works" || use === "mixed") issue("check", `works:${l.key}`, "用多借的钱做的工程，本身报了吗？",
+          `${facts}利息可以抵，前提是放款后的银行流水能对上付款。工程是另一笔抵扣：修坏掉的东西当年全额，翻新改造每年 2.5%，新设备按年限折旧。把它填进手动行，或者请测量师更新折旧报告；已经报了或不属于本财年，就写一句说明放过。`);
+        if (use === "debt") issue("check", `topupdebt:${l.key}`, `用 ${money(top.extra)} 还掉的旧债，要有借款记录`, `${facts}旧债当时的钱确实花在这处投资房上，利息才能抵。请留好旧借款的合同和付款记录。`);
+        if (use === "other") issue("check", `topupother:${l.key}`, "多借部分的利息，填到另一处投资房了吗？",
+          `${facts}本财年利息里约 ${money(Math.round((l.interest * top.extra) / l.drawn))} 属于另一处投资房，请在那一处加一条手动的利息。工程本身也在那一处报。`);
+      }
+    }
   }
   const gaps = mine.length ? uncovered(rented, mine.map((l) => l.active)).filter((g) => daysBetween(g.from, g.to) > 3) : [];
   if (gaps.length) {

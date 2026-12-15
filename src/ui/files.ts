@@ -33,6 +33,11 @@ export function openProject(text: string): Workpaper {
   const w = JSON.parse(text) as Workpaper;
   const ok = w?.version === 1 && RULES[w.fy] && Array.isArray(w.persons) && w.persons.length > 0 && Array.isArray(w.properties) && Array.isArray(w.docs) && typeof w.loans === "object" && typeof w.settled === "object";
   if (!ok) throw new Error("不是报税底稿的进度文件");
+  // Files saved before notes remembered what they were about: keep the note, but ask again.
+  for (const [k, v] of Object.entries(w.settled)) if (typeof v === "string") {
+    delete w.settled[k];
+    w.settled[k.startsWith("unread:") ? "unread" : k] = { note: v, about: "" };
+  }
   return w;
 }
 
