@@ -1,3 +1,4 @@
+import { tr } from "../i18n.ts";
 import type { Parsed } from "../model.ts";
 import { parseAgentLedger, parseAgentSummary } from "./agent.ts";
 import { parseAnz, parseBoc, parseStGeorge } from "./loans.ts";
@@ -39,18 +40,20 @@ const READERS: [RegExp, (pages: string[][]) => Parsed][] = [
   [/Annual premium[\s\S]*Last year's premium/, parseInsurance],
 ];
 
-const UNKNOWN = "还不认识这种单据。需要的话请手动填写金额，原件会放进凭证包。";
+const unknown = () => tr("还不认识这种单据。市政费、物业费、水费、贷款对账单可以点“手工录入”照着填；别的请在核对那一步的手动行里填金额。原件会放进凭证包。",
+  'This kind of document is not recognised yet. For council rates, body corporate fees, water charges and loan statements, click "Type it in" and copy the figures across. For anything else, add the amount as a manual row in the "Properties and loans" step. The original goes into the evidence pack.');
 export interface ReadResult { parsed: Parsed | null; problem?: string; unknown?: boolean }
 
 export function readDocument(pages: string[][]): ReadResult {
   const masked = pages.map(maskTfn);
   const text = masked.flat().join("\n");
-  if (text.trim().length < 40) return { parsed: null, problem: "这个 PDF 没有文字层，多半是扫描件或截图，读不出内容。请手动填写。" };
+  if (text.trim().length < 40) return { parsed: null, problem: tr("这个 PDF 没有文字层，多半是扫描件或截图，读不出内容。请手动填写。", "This PDF has no text layer. It is probably a scan or a screenshot, so nothing can be read from it. Type the figures in instead.") };
   const hit = READERS.find(([re]) => re.test(text));
-  if (!hit) return { parsed: null, unknown: true, problem: UNKNOWN };
+  if (!hit) return { parsed: null, unknown: true, problem: unknown() };
   try {
     return { parsed: hit[1](masked) };
   } catch (e) {
-    return { parsed: null, problem: `认出了单据类型，但数字没读全（${e instanceof Error ? e.message : e}）。请手动填写。` };
+    const why = e instanceof Error ? e.message : e;
+    return { parsed: null, problem: tr(`认出了单据类型，但数字没读全（${why}）。请手动填写。`, `The type of document was recognised, but not every figure could be read (${why}). Type the figures in instead.`) };
   }
 }

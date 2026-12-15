@@ -50,9 +50,9 @@ describe("readDocument", () => {
   });
   it("reads both depreciation methods and ignores the contents page and later tables", () => {
     expect(read(f.depreciation).rows).toEqual([
-      { method: "DV", fy: 2025, div40: 320_00, div43: 1_000_00 },
-      { method: "DV", fy: 2026, div40: 1_000_00, div43: 3_000_00 },
-      { method: "PC", fy: 2026, div40: 600_00, div43: 3_000_00 },
+      { method: "DV", fy: 2025, from: "2025-03-01", div40: 320_00, div43: 1_000_00 },
+      { method: "DV", fy: 2026, from: "2025-07-01", div40: 1_000_00, div43: 3_000_00 },
+      { method: "PC", fy: 2026, from: "2025-07-01", div40: 600_00, div43: 3_000_00 },
     ]);
   });
   it("folds GST into its expense and treats a tenant's refund as income", () => {
@@ -71,6 +71,10 @@ describe("readDocument", () => {
       ["rent", 500_00, false], ["repairs", 110_00, false], ["otherRent", 40_00, false], ["repairs", 440_00, true], ["water", 120_00, false], ["agentFees", 33_00, false],
     ]);
   });
+  it("tells land tax and power from repairs, and says which rows it could only guess", () => {
+    const s = read(f.agentLedgerWith([["Land Tax", "2,000.00"], ["Electricity account", "90.00"], ["Unblock drain", "180.00"], ["J Smith inv 4411", "250.00"], ["Replaced cooktop", "1,800.00"]], "4,870.00"));
+    expect(s.lines.slice(5, 10).map((l: any) => [l.category, !!l.guessed])).toEqual([["landTax", false], ["sundry", false], ["repairs", false], ["repairs", true], ["repairs", true]]);
+  });
   it("refuses an agent statement when a row is missing", () => {
     const broken = [f.agentLedger[0].filter((l) => !l.includes("leaking tap"))];
     expect(readDocument(broken).problem).toContain("合计对不上");
@@ -81,6 +85,20 @@ describe("readDocument", () => {
     expect(s.txns.map((t: any) => [t.type, t.amount])).toEqual([["interest", 1_500_00], ["repayment", 2_000_00], ["interest", 500_00], ["fee", 350_00], ["repayment", 300_350_00]]);
     const gap = [f.stGeorge[0].filter((l) => !l.startsWith("02 Aug"))];
     expect(readDocument(gap).problem).toContain("接不上");
+  });
+  it("calls money that leaves a loan a drawing, whatever the bank calls it", () => {
+    expect(read(f.stGeorgeWithdrawal).txns.map((t: any) => [t.type, t.amount])).toContainEqual(["drawdown", 50_000_00]);
+    const anz = [[...f.anz[0].slice(0, 8), "10 JAN TRANSFER TO 012345 10,000.00 blank 210,900.00DR", ...f.anz[0].slice(8)]];
+    expect(read(anz).txns.map((t: any) => [t.date, t.type, t.amount])).toEqual([
+      ["2025-12-20", "interest", 900_00], ["2026-01-10", "drawdown", 10_000_00], ["2026-01-20", "interest", 800_00], ["2026-02-05", "repayment", 201_700_00],
+    ]);
+  });
+  it("does not call an overpayment handed back after the payout a drawing", () => {
+    const anz = [f.anz[0].flatMap((l) => l === "05 FEB TRANSFER blank 201,700.00 0.00" ? ["05 FEB TRANSFER blank 208,700.00 7,000.00", "07 FEB REFUND 7,000.00 blank 0.00"] : [l])];
+    expect(read(anz).txns.slice(-2).map((t: any) => [t.type, t.amount])).toEqual([["repayment", 208_700_00], ["other", 7_000_00]]);
+    const stGeorge = [f.stGeorge[0].flatMap((l) => l.includes("+ 350.00 -") ? ["300,000.00 + $2,000.00 + 1,350.00 - 303,350.00 = 0.00"]
+      : l === "20 Nov 2025 LOAN REPAYMENT 300,350.00 0.00" ? ["20 Nov 2025 LOAN REPAYMENT 301,350.00 1,000.00 CR", "21 Nov 2025 REFUND 1,000.00 0.00"] : [l])];
+    expect(read(stGeorge).txns.slice(-2).map((t: any) => [t.type, t.amount])).toEqual([["repayment", 301_350_00], ["other", 1_000_00]]);
   });
   it("rolls the year over in an ANZ statement and reads the yearly summary", () => {
     const s = read(f.anz);

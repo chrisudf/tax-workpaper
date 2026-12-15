@@ -1,3 +1,4 @@
+import { tr, type Text } from "./i18n.ts";
 /** All money is integer cents. All dates are ISO yyyy-mm-dd strings, so string comparison orders them. */
 export type Cents = number;
 export type ISODate = string;
@@ -16,6 +17,8 @@ export interface Period { from: ISODate; to: ISODate }
 export interface IncomeStatement {
   kind: "incomeStatement"; payer: string; name: string; period: Period; ready: boolean;
   gross: Cents; withheld: Cents; rfb: Cents; resc: Cents;
+  /** The part of rfb that came from employers exempt from FBT (s 57A): myTax asks for the two apart. */
+  rfbExempt?: Cents;
 }
 export interface RatesNotice {
   kind: "ratesNotice"; address: string; period: Period; issued: ISODate; bill: string;
@@ -29,7 +32,11 @@ export interface LevyNotice {
 export interface WaterBill {
   kind: "waterBill"; address: string; period: Period; issued: ISODate; current: Cents; total: Cents;
 }
-export interface AgentLine { date?: ISODate; label: string; category: RentalCategory; amount: Cents; capital?: boolean }
+export interface AgentLine {
+  date?: ISODate; label: string; category: RentalCategory; amount: Cents; capital?: boolean;
+  /** No known word in the label: the category is repairs only because most such rows are. */
+  guessed?: boolean;
+}
 export interface AgentStatement {
   kind: "agentStatement"; address: string; period: Period; lines: AgentLine[];
   /** Totals printed on the statement, used to prove that every line was read. */
@@ -51,7 +58,8 @@ export interface InsuranceNotice {
 }
 export interface DepreciationSchedule {
   kind: "depreciationSchedule"; address: string;
-  rows: { method: "DV" | "PC"; fy: number; div40: Cents; div43: Cents }[];
+  /** `from` = the first day the row covers, which is later than 1 July in the year the report starts. */
+  rows: { method: "DV" | "PC"; fy: number; from?: ISODate; div40: Cents; div43: Cents }[];
 }
 export interface HealthStatement {
   kind: "healthStatement"; name: string; fy: number; hospitalDays: number;
@@ -61,11 +69,22 @@ export type Parsed =
   | IncomeStatement | RatesNotice | LevyNotice | WaterBill | AgentStatement | LoanStatement
   | InsuranceNotice | DepreciationSchedule | HealthStatement;
 
+/** What the user typed about a document no parser could read. `amount` is the bill, or the interest charged in the period. */
+export interface TypedEntry {
+  kind: "ratesNotice" | "levyNotice" | "waterBill" | "loanStatement";
+  from: ISODate; to: ISODate; amount: Cents;
+  /** Water only: the day the bill was issued, when it is not the last day of the period. */
+  issued?: ISODate;
+  /** Loans only. */
+  lender?: string; account?: string; opening?: Cents; closing?: Cents;
+}
 export interface Doc {
   id: string; name: string; hash: string; pages: number;
   parsed: Parsed | null;
-  /** Why the file could not be used, in the user's words. */
-  problem?: string;
+  /** `parsed` was built from this, not read from the file. */
+  typed?: TypedEntry;
+  /** Why the file could not be used, in the user's words: in both languages, or one string in files saved before there were two. */
+  problem?: string | Text;
   /** No parser recognises this kind of document. */
   unknown?: boolean;
   propertyId?: string; personId?: string;
@@ -79,8 +98,12 @@ export interface WorkItem {
 export type OtherKind =
   | "interest" | "dividendsUnfranked" | "dividendsFranked" | "frankingCredits" | "foreignIncome" | "foreignTax"
   | "capitalGain" | "ess" | "superDeduction" | "donations" | "taxAffairs" | "debtDeductions" | "incomeProtection"
-  | "otherIncome" | "otherDeduction";
-export interface OtherItem { id: string; kind: OtherKind; note: string; amount: Cents; status: Status }
+  | "otherIncome" | "otherDeduction" | "parentalLeave" | "govAllowance" | "govPension";
+export interface OtherItem {
+  id: string; kind: OtherKind; note: string; amount: Cents; status: Status;
+  /** Tax the payer already took out, for the kinds of income that can have it. */
+  withheld?: Cents;
+}
 
 export interface AbnIncome {
   id: string; client: string;
@@ -119,21 +142,32 @@ export interface Person {
   /** undefined = not answered */
   hospitalAllYear?: boolean;
   hasAbnIncome?: boolean; hasHelp?: boolean; fullyRemote?: boolean;
+  /** What is still owed on the study loan. A repayment never exceeds it. */
+  helpDebt?: Cents;
   abn?: Abn;
   work: WorkItem[]; other: OtherItem[];
 }
 export interface ManualLine { id: string; category: RentalCategory; amount: Cents; status: Status; note: string }
-export type AssetChoice = "repair" | "immediate" | "pool" | "capitalWorks" | "exclude";
+export type AssetChoice = "repair" | "immediate" | "pool" | "life" | "capitalWorks" | "exclude";
+/** An asset or building work that started in an earlier year: typed in, or carried over when the year was rolled forward. */
+export interface CarriedAsset { id: string; label: string; cost: Cents; date?: ISODate; choice: "pool" | "life" | "capitalWorks"; lifeYears?: number }
 export interface Property {
   id: string; name: string; address: string; strata: boolean;
   /** First and last day the property was rented or genuinely available for rent. */
   availableFrom?: ISODate; availableTo?: ISODate; weeksRented?: number;
+  /** The rest of the income year: "private" = held but not let (lived in, left empty, renovated); "notOwned" = not bought yet, or sold. */
+  partYear?: "private" | "notOwned";
   /** Person id -> ownership %. */
   shares: Record<string, number>;
   depreciationMethod: "DV" | "PC";
   manual: ManualLine[];
   /** key = doc id + ":" + line index */
   assetChoices: Record<string, AssetChoice>;
+  /** Same key. The category the user picked for an agent's row whose label was not recognised. */
+  lineCategory?: Record<string, RentalCategory>;
+  /** Same key. What a treatment needs beyond the choice: the day the asset started, when the statement has no dates, and its effective life. */
+  assetDetails?: Record<string, { date?: ISODate; lifeYears?: number }>;
+  carried?: CarriedAsset[];
 }
 export interface LoanSetup {
   purpose: "unset" | "property" | "private" | "shares";
@@ -154,7 +188,7 @@ export interface Workpaper {
 export const newPerson = (id: string, name: string): Person => ({ id, name, ageBand: "under65", work: [], other: [] });
 export const newAbn = (): Abn => ({ activity: "", income: [], expenses: [], poolOpening: 0, priorLoss: 0, instalments: 0 });
 /** What to call someone who has not typed a name yet. */
-export const nameOf = (p: Person) => p.name || (p.id === "p2" ? "配偶" : "本人");
+export const nameOf = (p: Person) => p.name || (p.id === "p2" ? tr("配偶", "Spouse") : tr("本人", "You"));
 export const newProperty = (id: string, persons: Person[]): Property => ({
   id, name: "", address: "", strata: false, depreciationMethod: "DV", manual: [], assetChoices: {},
   // Who owns what is on the title. With two people there is no safe guess, so it starts empty and must be filled in.

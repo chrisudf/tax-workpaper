@@ -21,6 +21,13 @@ export function lito(taxable: Cents): Cents {
 export const medicareLevy = (taxable: Cents, r: YearRules): Cents =>
   Math.round(Math.max(0, Math.min(taxable * 0.02, (taxable - r.medicareLower * 100) * 0.1)));
 
+/** Compulsory study loan repayment before the cap at what is still owed (Higher Education Support Act s 154-20): 15% of
+ *  repayment income between the two thresholds plus 17% above the upper one, and never more than 10% of all of it. */
+export function helpRepayment(income: Cents, r: YearRules): Cents {
+  const [min, upper] = [r.help.min * 100, r.help.upper * 100];
+  return income <= min ? 0 : Math.round(Math.min((Math.min(income, upper) - min) * 0.15 + Math.max(0, income - upper) * 0.17, income * 0.1));
+}
+
 /** 0 = base tier. `income` is income for surcharge purposes (both spouses together when family). */
 export function tierOf(income: Cents, family: boolean, dependants: number, r: YearRules): 0 | 1 | 2 | 3 {
   const lift = family ? Math.max(0, dependants - 1) * 1_500 : 0;

@@ -24,6 +24,8 @@ main { padding: 1.8rem 2.2rem 3rem; width: 100%; max-width: 1020px; }
 .brand { display: flex; align-items: baseline; justify-content: space-between; padding: 0 .5rem; }
 .brand strong { font-size: 1.1rem; }
 .brand span, .privacy, .hint, .disclaimer { color: var(--soft); font-size: .85rem; }
+.brand { flex-wrap: wrap; column-gap: .5rem; }
+button.lang { align-self: flex-start; margin: -.8rem 0 -.3rem .5rem; padding: .05rem .55rem; font-size: .8rem; color: var(--soft); }
 nav { display: grid; gap: 2px; }
 nav button { display: flex; align-items: center; gap: .6rem; text-align: left; border: 0; background: none; padding: .5rem; border-radius: 7px; width: 100%; }
 nav button i { font-style: normal; font-variant-numeric: tabular-nums; color: var(--soft); width: 1rem; }
@@ -36,6 +38,8 @@ nav b.fix { background: var(--fix-bg); color: var(--fix); }
 .running dd { margin: 0 0 0 auto; font-weight: 600; font-variant-numeric: tabular-nums; }
 .running p { font-size: .82rem; color: var(--fix); margin: .3rem 0 0; }
 .project { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: auto; }
+/* "Save progress" is longer than 保存进度: keep each button on one line. */
+.project > * { padding-inline: .3rem; font-size: .9rem; white-space: nowrap; }
 .privacy { margin: 0; padding: 0 .2rem; }
 
 button, .btn { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: .38rem .8rem; cursor: pointer; text-align: center; }
@@ -84,7 +88,11 @@ input[aria-invalid=true] { border-color: var(--fix); }
 .docs div, .issues li > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .docs p, .issues p { margin: 0; color: var(--soft); font-size: .88rem; }
 .docs b { font-weight: 500; }
+.tick.auto { font-size: .88rem; padding: 0 .5rem; }
+.typed { margin-top: .6rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.typed .bad { color: var(--fix); }
 .kind { flex: 0 0 6rem; font-size: .84rem; color: var(--accent); }
+html[lang^="en"] .kind { flex-basis: 8.5rem; }
 .kind.unknown { color: var(--warn); }
 .issues p.before { color: var(--warn); }
 .issues form { display: flex; gap: .5rem; margin-top: .5rem; }
@@ -111,6 +119,7 @@ thead th { border-top: 0; color: var(--soft); font-size: .82rem; }
 .sheet .sec th { font-weight: 700; padding-top: 1.3rem; border-top: 0; color: var(--accent); }
 .sheet th[scope] { font-weight: 500; width: 34%; }
 .sheet td.r { padding: .45rem .9rem .45rem .5rem; white-space: normal; }
+.sheet thead th.r { padding-right: .9rem; }
 .big { font-size: 1.7rem; font-weight: 700; margin: 0 0 .4rem; font-variant-numeric: tabular-nums; }
 .pay { color: var(--fix); } .refund { color: var(--accent); }
 
@@ -121,6 +130,7 @@ thead th { border-top: 0; color: var(--soft); font-size: .82rem; }
 .item > input { flex: 1; }
 .item > .money { flex: 0 0 150px; }
 .item > select:nth-last-child(2) { flex-basis: 100px; }
+.item.sub { margin: -.2rem 0 .7rem; justify-content: flex-end; align-items: center; color: var(--soft); font-size: .88rem; }
 .item.block { display: block; border-top: 1px solid var(--line); padding-top: .7rem; margin-top: .7rem; }
 .item.block .field { max-width: 30rem; }
 .pager { display: flex; justify-content: space-between; margin: 1.5rem 0; }
