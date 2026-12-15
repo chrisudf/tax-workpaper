@@ -206,12 +206,22 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
     if (top) {
       const facts = `${l.key} 在 ${showDate(l.opened!)} 放款 ${money(l.drawn)}，还清 ${top.old.key} 用了 ${money(top.old.payout)}。`;
       const use = l.setup.topUpUse;
+      const now = l.setup.deductiblePct;
       if (!use) issue("fix", `topup:${l.key}`, `转贷时多借了 ${money(top.extra)}，花在哪里？`, `${facts}ATO 看的是这笔钱放款之后直接付给了谁。请在贷款那一栏选用途。`);
-      else if (use === "works") issue("check", `works:${l.key}`, `${money(top.extra)} 的工程本身报了吗？`,
-        `${facts}利息可以抵，前提是放款后的银行流水能对上付款。工程是另一笔抵扣：修坏掉的东西当年全额，翻新改造每年 2.5%，新设备按年限折旧。把它填进手动行，或者请测量师更新折旧报告；已经报了或不属于本财年，就写一句说明放过。`);
-      else if (use === "debt") issue("check", `topupdebt:${l.key}`, `用 ${money(top.extra)} 还掉的旧债，要有借款记录`, `${facts}旧债当时的钱确实花在这处投资房上，利息才能抵。请留好旧借款的合同和付款记录。`);
-      else if (l.setup.deductiblePct > top.keepPct) issue("fix", `topuppct:${l.key}`, `${l.key} 的可抵比例要调低`,
-        `${facts}${use === "savings" ? "补回以前花掉的积蓄，一般不算用在投资房上" : "花在私人用途或自住房上"}，所以 ${money(top.extra)} 对应的利息不能抵。可抵比例约 ${top.keepPct}%，现在填的是 ${l.setup.deductiblePct}%。`);
+      else {
+        const limit = use === "works" || use === "debt" || use === "mixed" ? top.maxPct : top.keepPct;
+        const why = {
+          works: "旧贷款本来就有一部分不能抵，转贷之后还是不能抵。", debt: "旧贷款本来就有一部分不能抵，转贷之后还是不能抵。",
+          mixed: "多借的钱只有花在这处投资房上的那部分能抵。", other: "多借的钱花在另一处投资房上，利息要算到那一处。",
+          savings: "补回以前花掉的积蓄，一般不算用在投资房上。", private: "花在私人用途或自住房上的部分不能抵。",
+        }[use];
+        if (now > limit || (use === "mixed" && now === limit)) issue("fix", `topuppct:${l.key}`, `${l.key} 的可抵比例要调低`, `${facts}${why}可抵比例${use === "mixed" ? "应该低于" : "最多约"} ${limit}%，现在填的是 ${now}%。`);
+        if (use === "works" || use === "mixed") issue("check", `works:${l.key}`, "用多借的钱做的工程，本身报了吗？",
+          `${facts}利息可以抵，前提是放款后的银行流水能对上付款。工程是另一笔抵扣：修坏掉的东西当年全额，翻新改造每年 2.5%，新设备按年限折旧。把它填进手动行，或者请测量师更新折旧报告；已经报了或不属于本财年，就写一句说明放过。`);
+        if (use === "debt") issue("check", `topupdebt:${l.key}`, `用 ${money(top.extra)} 还掉的旧债，要有借款记录`, `${facts}旧债当时的钱确实花在这处投资房上，利息才能抵。请留好旧借款的合同和付款记录。`);
+        if (use === "other") issue("check", `topupother:${l.key}`, "多借部分的利息，填到另一处投资房了吗？",
+          `${facts}本财年利息里约 ${money(Math.round((l.interest * top.extra) / l.drawn))} 属于另一处投资房，请在那一处加一条手动的利息。工程本身也在那一处报。`);
+      }
     }
   }
   const gaps = mine.length ? uncovered(rented, mine.map((l) => l.active)).filter((g) => daysBetween(g.from, g.to) > 3) : [];

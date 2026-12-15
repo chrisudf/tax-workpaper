@@ -8,13 +8,19 @@ const isTfn = (s: string) => {
   const d = s.replace(/ /g, "");
   return d.length === 9 && [1, 4, 3, 7, 5, 8, 6, 9, 10].reduce((sum, w, i) => sum + w * +d[i], 0) % 11 === 0;
 };
+const LABELLED = /\b(TFN|Tax file number)(?![a-z])(\D{0,12})\d{3}[\s-]?\d{3}[\s-]?\d{2,3}\b/gi;
+const OTHER_NUMBER = /\b(acct|account|loan|bsb|policy|invoice|reference|crn)\b/i;
 /** Tax file numbers are removed before anything else sees the text. A label covers its own line and the two after it, because
- *  forms print the number in the next cell. Elsewhere, "123 456 789" is masked when it passes the TFN check digit. */
+ *  forms print the number in the next cell. Elsewhere a spaced number is masked when it passes the TFN check digit. Off the
+ *  label's own line, a line about an account or a policy is left alone: those numbers identify the loan. */
 export function maskTfn(lines: string[]): string[] {
   let near = 0;
   return lines.map((line) => {
-    near = /\bTFN\b|tax file number/i.test(line) ? 3 : near - 1;
-    return line.replace(NINE, (m) => (near > 0 || (m.includes(" ") && isTfn(m)) ? "*** *** ***" : m));
+    const label = /\bTFN(?![a-z])|tax file number/i.test(line);
+    near = label ? 2 : near - 1;
+    if (label) return line.replace(LABELLED, "$1$2*** *** ***").replace(NINE, "*** *** ***");
+    if (OTHER_NUMBER.test(line)) return line;
+    return line.replace(NINE, (m) => (near >= 0 ? m.includes(" ") || isTfn(m) : m.includes(" ") && isTfn(m)) ? "*** *** ***" : m);
   });
 }
 

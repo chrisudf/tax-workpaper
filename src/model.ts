@@ -111,7 +111,7 @@ export interface LoanSetup {
   borrowing?: { total: Cents; start: ISODate; termYears: number; claimed: Cents };
   borrowingNone?: boolean;
   /** Where the money went when this loan was drawn for more than the one it replaced. */
-  topUpUse?: "works" | "debt" | "savings" | "private";
+  topUpUse?: "works" | "debt" | "mixed" | "other" | "savings" | "private";
 }
 export interface Workpaper {
   version: 1; fy: number; dependants: number;

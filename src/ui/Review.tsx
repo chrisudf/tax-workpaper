@@ -74,14 +74,14 @@ function Loan({ l, all, wp, edit }: { l: LoanYear; all: LoanYear[] } & Pick<Step
       <div className="row">
         <div><b>{l.key}</b><p className="hint">{showPeriod(l.active)}{l.closed ? "，已还清" : ""}，{l.docIds.length} 份对账单，本财年利息 <b>{money(l.interest)}</b></p></div>
         <Select label={`${l.key} 的用途`} value={where} options={[["", "还没选（不计入）"], ...wp.properties.map((p): [string, string] => [`p:${p.id}`, `投资房：${p.name}`]), ["private", "自住或私人（不可抵）"]]}
-          onChange={(v) => set((x) => { x.purpose = v.startsWith("p:") ? "property" : v === "private" ? "private" : "unset"; x.propertyId = v.startsWith("p:") ? v.slice(2) : undefined; })} />
+          onChange={(v) => set((x) => { delete x.topUpUse; x.purpose = v.startsWith("p:") ? "property" : v === "private" ? "private" : "unset"; x.propertyId = v.startsWith("p:") ? v.slice(2) : undefined; })} />
       </div>
       {s.purpose === "property" && (
         <div className="grid tight">
           {top && (
-            <Field wide label={`转贷多借的 ${money(top.extra)} 花在哪里`} hint={`看放款之后这笔钱直接付给了谁。几种都有就选“不能抵”的那种，再自己算可抵比例。`}>{(id) => (
+            <Field wide label={`转贷多借的 ${money(top.extra)} 花在哪里`} hint="看放款之后这笔钱直接付给了谁">{(id) => (
               <Select id={id} value={s.topUpUse ?? ""} onChange={(v) => set((x) => { if (v) x.topUpUse = v; else delete x.topUpUse; })}
-                options={[["", "还没选"], ["works", "放款后付了这处房的维修、装修、设备"], ["debt", "还了当初为这处房借的其他钱"], ["savings", "补回以前花掉的积蓄（一般不能抵）"], ["private", "私人用途或自住房（不能抵）"]]} />
+                options={[["", "还没选"], ["works", "放款后付了这处房的维修、装修、设备"], ["debt", "还了当初为这处房借的其他钱"], ["mixed", "一部分花在这处房，一部分没有"], ["other", "花在另一处投资房上"], ["savings", "补回以前花掉的积蓄（一般不能抵）"], ["private", "私人用途或自住房（不能抵）"]]} />
             )}</Field>
           )}
           <Field label="用在投资上的比例" hint="有一部分钱花在私人用途就调低">{(id) => <Num id={id} value={s.deductiblePct} max={100} suffix="%" onChange={(v) => set((x) => { x.deductiblePct = v ?? 100; })} />}</Field>

@@ -19,6 +19,13 @@ describe("readDocument", () => {
     // 123 456 782 passes the check digit; 123 456 789 does not.
     expect(maskTfn(["Alex Sample 123 456 782", "Reference 123 456 789"])).toEqual(["Alex Sample *** *** ***", "Reference 123 456 789"]);
   });
+  it("masks next to any separator after the label", () => {
+    for (const s of ["TFN No.123 456 789", "TFN-123456789", "TFN/123-456-789", "Tax file number: 123\u00a0456\u00a0789", "TFN123456789"]) expect(maskTfn([s])[0]).not.toMatch(/\d/);
+  });
+  it("keeps loan account numbers near a label or with a lucky check digit", () => {
+    const keep = ["Account number 111222300", "Loan account 123 456 782"];
+    expect(maskTfn(["You have not given us your TFN", ...keep]).slice(1)).toEqual(keep);
+  });
   it("leaves account numbers, ABNs, phones, bills and amounts alone", () => {
     const keep = ["BSB/Acct ID No. 114-911 111222300", "ABN 12 123 456 782", "Phone 0412 345 678", "12 WATTLE ST 5800 1000 0000 001", "Total 1,234,567.89 100.00 200.00", "Account No./账号:100000000000001"];
     expect(maskTfn(keep)).toEqual(keep);

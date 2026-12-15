@@ -3,7 +3,7 @@ import { aboutOf, compute, fillingSheet, newAddresses, toCsv } from "../src/engi
 import { borrowingDeduction, loanYears, mergeTxns } from "../src/engine/loans.ts";
 import { RULES } from "../src/engine/rules.ts";
 import { incomeTax, lito, medicareLevy, rebateAdjustment, tierOf } from "../src/engine/tax.ts";
-import { newPerson, newProperty, newWorkpaper, type Doc, type WorkItem, type Workpaper } from "../src/model.ts";
+import { newPerson, newProperty, newWorkpaper, type Doc, type LoanSetup, type WorkItem, type Workpaper } from "../src/model.ts";
 import { readDocument } from "../src/parsers/index.ts";
 import { addressKey, auDate, cents, matchAddress, uncovered } from "../src/util.ts";
 import * as f from "./fixtures.ts";
@@ -133,12 +133,22 @@ describe("loans", () => {
     expect(keys(w, "fix")).toContain(`h:topup:${boc}`);
     expect(keys(w)).not.toContain("h:loanchain");
     // 350,000 drawn, 300,350 to pay out the old loan: 85.8% of it replaced the old loan.
-    const use = (topUpUse: "works" | "debt" | "savings" | "private", deductiblePct: number) => { Object.assign(w.loans[boc], { topUpUse, deductiblePct }); return keys(w).filter((k) => /:(topup|works)/.test(k)); };
+    const use = (topUpUse: LoanSetup["topUpUse"], deductiblePct: number) => { Object.assign(w.loans[boc], { topUpUse, deductiblePct }); return keys(w).filter((k) => /:(topup|works)/.test(k)); };
     expect(use("works", 100)).toEqual([`h:works:${boc}`]);
     expect(use("debt", 100)).toEqual([`h:topupdebt:${boc}`]);
     expect(use("savings", 100)).toEqual([`h:topuppct:${boc}`]);
     expect(use("private", 100)).toEqual([`h:topuppct:${boc}`]);
     expect(use("private", 85.8)).toEqual([]);
+    expect(use("mixed", 100)).toEqual([`h:topuppct:${boc}`, `h:works:${boc}`]);
+    expect(use("mixed", 93)).toEqual([`h:works:${boc}`]);
+    expect(use("other", 100)).toEqual([`h:topuppct:${boc}`, `h:topupother:${boc}`]);
+    expect(use("other", 85.8)).toEqual([`h:topupother:${boc}`]);
+    // The old loan was 20% private: 68.7% without the extra, 82.8% with all of it.
+    w.loans["St.George 111222300"].deductiblePct = 80;
+    expect(use("private", 85.8)).toEqual([`h:topuppct:${boc}`]);
+    expect(use("private", 68.7)).toEqual([]);
+    expect(use("works", 100)).toEqual([`h:topuppct:${boc}`, `h:works:${boc}`]);
+    expect(use("works", 82.8)).toEqual([`h:works:${boc}`]);
   });
   it("flags the time between two loans when nothing covers it", () => {
     const w = paper([doc(f.stGeorge)], (x) => { x.loans = { "St.George 111222300": { purpose: "property", propertyId: "h", deductiblePct: 100 } }; });
