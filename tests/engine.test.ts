@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aboutOf, compute, fillingSheet, newAddresses, toCsv } from "../src/engine/index.ts";
+import { writeOff } from "../src/engine/assets.ts";
 import { borrowingDeduction, loanYears, mergeTxns } from "../src/engine/loans.ts";
 import { RULES } from "../src/engine/rules.ts";
 import { incomeTax, lito, medicareLevy, rebateAdjustment, tierOf } from "../src/engine/tax.ts";
@@ -239,6 +240,60 @@ describe("property", () => {
     expect(keys(w)).not.toContain("h:initial");
     w.properties[0].availableFrom = "2024-09-01";
     expect(keys(w, "check")).toContain("h:initial");
+  });
+  it("writes an asset off year after year from nothing but its cost, start date and treatment", () => {
+    const of = (a: any, fy: number) => { const w = writeOff({ method: "DV", ...a }, RULES[fy]?.period ?? { from: `${fy - 1}-07-01`, to: `${fy}-06-30` }); return [w.amount, w.left]; };
+    const pool = { cost: 440_00, date: "2025-07-08", choice: "pool" };
+    expect([of(pool, 2025), of(pool, 2026), of(pool, 2027), of(pool, 2028)]).toEqual([[0, 440_00], [82_50, 357_50], [134_06, 223_44], [83_79, 139_65]]);
+    // 273 days from 1 October to 30 June, then full years until the cost is used up.
+    const works = { cost: 10_000_00, date: "2025-10-01", choice: "capitalWorks" };
+    expect([of(works, 2026)[0], of(works, 2027)[0], of(works, 2066)[0], of(works, 2067)]).toEqual([186_99, 250_00, 56_21, [0, 0]]);
+    // A leap year counts 366 days over 365.
+    expect(of(works, 2028)[0]).toBe(250_68);
+    const life = { cost: 2_500_00, date: "2026-01-01", choice: "life", lifeYears: 10 };
+    expect([of(life, 2026), of(life, 2027)]).toEqual([[247_95, 2_252_05], [450_41, 1_801_64]]);
+    expect([of({ ...life, method: "PC" }, 2026)[0], of({ ...life, method: "PC" }, 2027)[0], of({ ...life, method: "PC" }, 2036)[0]]).toEqual([123_97, 250_00, 124_67]);
+    expect(of({ ...life, lifeYears: undefined }, 2026)[0]).toBe(0);
+  });
+  it("keeps deducting last year's pool and building work, from the old statement or from the carried list", () => {
+    const d = doc(f.agentLedger);
+    const w = paper([d], (x) => { x.properties[0].address = "7/9 Banksia Pl"; });
+    const key = compute(w).properties[0].assets[0].key;
+    w.properties[0].assetChoices = { [key]: "pool" };
+    w.fy = 2027;
+    expect(total(w, "declineInValue")).toBe(134_06);
+    w.properties[0].assetChoices = { [key]: "life" };
+    expect(total(w, "declineInValue")).toBe(0);
+    w.properties[0].assetDetails = { [key]: { lifeYears: 4 } };
+    // $440 from 8 July 2025 at 200% / 4 years: $215.78 in the first year (358 days), then half of what is left.
+    expect(total(w, "declineInValue")).toBe(112_11);
+    w.docs = [];
+    w.properties[0].carried = [{ id: "c1", label: "Smoke alarms", cost: 440_00, date: "2025-07-08", choice: "pool" }, { id: "c2", label: "Deck", cost: 10_000_00, choice: "capitalWorks" }];
+    expect([total(w, "declineInValue"), total(w, "capitalWorks")]).toEqual([134_06, 0]);
+    expect(keys(w, "fix")).toContain("h:carried:c2");
+    w.properties[0].carried[1].date = "2025-10-01";
+    expect(total(w, "capitalWorks")).toBe(250_00);
+  });
+  it("asks for the day and the effective life before depreciating a new asset", () => {
+    const d = doc(f.agentLedgerWith([["Supply new split system air conditioner", "2,500.00"]], "3,050.00"));
+    const w = paper([d], (x) => { x.properties[0].address = "7/9 Banksia Pl"; });
+    const air = compute(w).properties[0].assets.find((a) => a.amount === 2_500_00)!;
+    expect(air).toMatchObject({ canPool: false, date: "2025-07-10" });
+    w.properties[0].assetChoices = { [air.key]: "life" };
+    expect(keys(w, "fix")).toContain(`h:assetlife:${air.key}`);
+    w.properties[0].assetDetails = { [air.key]: { lifeYears: 10 } };
+    // 356 days from 10 July 2025.
+    expect(total(w, "declineInValue")).toBe(Math.round((2_500_00 * 356 * 2) / 365 / 10));
+    w.properties[0].depreciationMethod = "PC";
+    expect(total(w, "declineInValue")).toBe(Math.round((2_500_00 * 356) / 365 / 10));
+  });
+  it("puts the low-value pool at its own label, at each owner's share, and keeps it out of the rental schedule", () => {
+    const d = doc(f.agentLedger);
+    const w = paper([d], (x) => { x.properties[0].address = "7/9 Banksia Pl"; x.properties[0].shares = { a: 60, b: 40 }; });
+    w.properties[0].assetChoices = { [compute(w).properties[0].assets[0].key]: "pool" };
+    const sheet = fillingSheet(compute(w));
+    expect(sheet.filter((x) => x.field.startsWith("Low-value pool")).map((x) => [x.section, x.value])).toEqual([["Alex Sample · 抵扣", "49.50"], ["Blair Sample · 抵扣", "33.00"]]);
+    expect(sheet.some((x) => x.field === "Deductions for decline in value")).toBe(false);
   });
   it("takes last year's premium from a renewal notice sent in the last quarter", () => {
     expect(total(paper([doc(f.insurance())]), "insurance")).toBe(1_100_00);

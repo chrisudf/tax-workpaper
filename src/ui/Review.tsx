@@ -3,7 +3,7 @@ import { emptySetup, topUpOf, type LoanYear } from "../engine/loans.ts";
 import { personOf } from "../engine/person.ts";
 import { propertyOf, type Line, type PropertyResult } from "../engine/property.ts";
 import { SOURCES } from "../engine/rules.ts";
-import { nameOf, newProperty, type AssetChoice, type LoanSetup, type Property, type RentalCategory, type Status } from "../model.ts";
+import { nameOf, newProperty, type AssetChoice, type CarriedAsset, type LoanSetup, type Property, type RentalCategory, type Status } from "../model.ts";
 import { money, showPeriod, sum } from "../util.ts";
 import { Check, DateInput, Ext, Field, Money, Num, Select, Tag } from "./fields.tsx";
 import { KIND } from "./Upload.tsx";
@@ -105,12 +105,15 @@ function Loan({ l, all, wp, edit }: { l: LoanYear; all: LoanYear[] } & Pick<Step
 
 /** What an agent can have paid for the owner. Interest, borrowing costs and depreciation never come from an agent. */
 const SPENT = RENTAL_ORDER.filter((c) => !RENTAL[c].income && !["borrowing", "interest", "declineInValue", "capitalWorks"].includes(c));
+const LIFE_HINT = "ATO 定的年限（effective life）。例：分体空调 10 年，热水器、灶具、烤箱 12 年，洗碗机、地毯 8 年，百叶窗 10 年，吊扇 5 年。折旧方法用上面选的那一种。";
 const CHOICES: [AssetChoice, string][] = [
-  ["repair", "维修：当年全额"], ["immediate", "小额资产：当年全额"], ["pool", "低值资产池：首年 18.75%"], ["capitalWorks", "结构改造：每年 2.5%"], ["exclude", "不报，或折旧报告已经包含"],
+  ["repair", "维修：当年全额"], ["immediate", "小额资产：当年全额"], ["pool", "低值资产池：首年 18.75%"], ["life", "新设备：按使用年限折旧"], ["capitalWorks", "结构改造：每年 2.5%"], ["exclude", "不报，或折旧报告已经包含"],
 ];
 
 function PropertyCard({ p, wp, set, edit, label }: { p: PropertyResult; set: (f: (x: Property) => void) => void; label: string } & Pick<StepProps, "wp" | "edit">) {
   const q = p.property;
+  const detail = (key: string, patch: { date?: string; lifeYears?: number }) => set((x) => { const m = (x.assetDetails ??= {}); m[key] = { ...m[key], ...patch }; });
+  const carry = (j: number, patch: Partial<CarriedAsset>) => set((x) => { Object.assign(x.carried![j], patch); });
   const groups = RENTAL_ORDER.map((c) => [c, p.lines.filter((l) => l.category === c)] as const).filter(([, l]) => l.length);
   return (
     <section className="card">
@@ -132,9 +135,15 @@ function PropertyCard({ p, wp, set, edit, label }: { p: PropertyResult; set: (f:
 
       {p.assets.map((a) => (
         <div className="callout" key={a.key}>
-          <div className="row"><div><b>{a.label}</b> {money(a.amount)}<p className="hint">修好坏掉的是维修；新装、整件更换是资产。小额资产和低值池按每位业主自己出的那份看金额。</p></div>
+          <div className="row"><div><b>{a.label}</b> {money(a.amount)}<p className="hint">修好坏掉的是维修；新装、整件更换是资产。小额资产和低值池按每位业主自己出的那份看金额。折旧只适用于新买的设备，二手的不能抵。用过低值池，以后不到 $1,000 的新设备都要放进去。</p></div>
             <Select label={`${a.label} 怎么处理`} value={a.choice ?? ""} options={[["", "还没选（不计入）"], ...CHOICES.filter(([c]) => (c !== "immediate" || a.canImmediate) && (c !== "pool" || a.canPool))]}
               onChange={(v) => set((x) => { if (v) x.assetChoices[a.key] = v as AssetChoice; else delete x.assetChoices[a.key]; })} /></div>
+          {(a.choice === "life" || a.choice === "capitalWorks") && (
+            <div className="grid tight">
+              {!a.date && <Field label={a.choice === "life" ? "开始使用的日期" : "完工日期"} hint="报表上没有日期">{(id) => <DateInput id={id} value={a.typedDate} onChange={(v) => detail(a.key, { date: v })} />}</Field>}
+              {a.choice === "life" && <Field label="使用年限" hint={LIFE_HINT}>{(id) => <Num id={id} value={a.lifeYears} max={40} suffix="年" onChange={(v) => detail(a.key, { lifeYears: v || undefined })} />}</Field>}
+            </div>
+          )}
         </div>
       ))}
 
@@ -170,6 +179,22 @@ function PropertyCard({ p, wp, set, edit, label }: { p: PropertyResult; set: (f:
         </div>
       ))}
       <button onClick={() => set((x) => { x.manual.push({ id: crypto.randomUUID(), category: "councilRates", amount: 0, status: "estimate", note: "" }); })}>加一行</button>
+
+      <h3>以前年度买的设备、做的工程</h3>
+      <p className="hint">往年已经开始抵、今年还没抵完的加在这里，每年的金额会从开始那天重新算出来。折旧报告里已经有的不要再加。</p>
+      {(q.carried ?? []).map((c, j) => (
+        <div className="item block" key={c.id}>
+          <div className="grid tight">
+            <Field label="名称">{(id) => <input id={id} placeholder="例如：2024 年换的热水器" value={c.label} onChange={(e) => carry(j, { label: e.target.value })} />}</Field>
+            <Field label="成本（整处物业）">{(id) => <Money id={id} value={c.cost} onChange={(v) => carry(j, { cost: v })} />}</Field>
+            <Field label="开始使用或完工的日期">{(id) => <DateInput id={id} value={c.date} onChange={(v) => carry(j, { date: v })} />}</Field>
+            <Field label="处理方式">{(id) => <Select<CarriedAsset["choice"]> id={id} value={c.choice} onChange={(v) => carry(j, { choice: v })} options={[["pool", "低值资产池"], ["life", "按使用年限折旧"], ["capitalWorks", "结构改造：每年 2.5%"]]} />}</Field>
+            {c.choice === "life" && <Field label="使用年限" hint={LIFE_HINT}>{(id) => <Num id={id} value={c.lifeYears} max={40} suffix="年" onChange={(v) => carry(j, { lifeYears: v || undefined })} />}</Field>}
+          </div>
+          <button className="link" onClick={() => set((x) => { x.carried!.splice(j, 1); })}>删除</button>
+        </div>
+      ))}
+      <button onClick={() => set((x) => { (x.carried ??= []).push({ id: crypto.randomUUID(), label: "", cost: 0, choice: "pool" }); })}>加一项</button>
     </section>
   );
 }

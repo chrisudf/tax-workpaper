@@ -1,13 +1,22 @@
-import type { AgentStatement, AssetChoice, Cents, Doc, Parsed, Period, Property, RentalCategory, Status, Workpaper } from "../model.ts";
+import type { AgentStatement, AssetChoice, Cents, Doc, ISODate, Parsed, Period, Property, RentalCategory, Status, Workpaper } from "../model.ts";
 import { addDays, addMonths, addressKey, daysBetween, matchAddress, maxDate, minDate, money, showDate, showPeriod, sum, uncovered } from "../util.ts";
+import { writeOff, type Asset } from "./assets.ts";
 import { RENTAL } from "./categories.ts";
 import { borrowingDeduction, topUpOf, type LoanYear } from "./loans.ts";
 import type { YearRules } from "./rules.ts";
 
 /** fix = the result is wrong or incomplete until this is settled; check = a person has to decide; info = good to know. */
 export interface Issue { key: string; level: "fix" | "check" | "info"; title: string; detail: string; propertyId?: string; personId?: string }
-export interface Line { category: RentalCategory; label: string; amount: Cents; status: Status; source: string }
-export interface AssetQuestion { key: string; label: string; amount: Cents; choice?: AssetChoice; canImmediate: boolean; canPool: boolean }
+export interface Line {
+  category: RentalCategory; label: string; amount: Cents; status: Status; source: string;
+  /** Low-value pool: an individual claims it at "Low-value pool deduction", outside the rental schedule. */
+  pool?: boolean;
+}
+export interface AssetQuestion {
+  key: string; label: string; amount: Cents; choice?: AssetChoice; canImmediate: boolean; canPool: boolean;
+  /** The day printed on the statement, if any; without one the user is asked. */
+  date?: ISODate; typedDate?: ISODate; lifeYears?: number;
+}
 /** A row on an agent's statement that no category word matched. `picked` = the user has said what it is. */
 export interface GuessedLine { key: string; label: string; amount: Cents; category: RentalCategory; picked: boolean }
 export interface PropertyResult {
@@ -78,6 +87,10 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
   }
   for (const d of agentDup) issue("info", `agentdup:${d.id}`, "中介报表重复", `${d.name} 和另一份内容相同，只算一次。`);
   const topShare = Math.max(0, ...Object.values(p.shares)) / 100;
+  const writeOffLine = (label: string, a: Omit<Asset, "method">, status: Status, source: string) => {
+    const w = writeOff({ ...a, method: p.depreciationMethod }, year);
+    if (w.amount) lines.push({ category: a.choice === "capitalWorks" ? "capitalWorks" : "declineInValue", label: `${label}（${w.why}）`, amount: w.amount, status, source, ...(a.choice === "pool" && { pool: true }) });
+  };
   const guessed: GuessedLine[] = [];
   const open: string[] = [];
   for (const d of agents) {
@@ -97,18 +110,40 @@ export function computeProperty(wp: Workpaper, p: Property, loans: LoanYear[], r
       // Answering the repair-or-asset question settles what the row is.
       if (unsure && !choice) open.push(`${l.label} ${money(l.amount)}`);
       // The thresholds apply to what each owner paid for their own interest in the asset.
-      const q: AssetQuestion = { key, label: l.label, amount: l.amount, canImmediate: l.amount * topShare <= 300_00, canPool: l.amount * topShare < 1_000_00, ...(choice && { choice }) };
+      const detail = p.assetDetails?.[key];
+      const q: AssetQuestion = {
+        key, label: l.label, amount: l.amount, canImmediate: l.amount * topShare <= 300_00, canPool: l.amount * topShare < 1_000_00,
+        ...(choice && { choice }), ...(l.date && { date: l.date }), ...(detail?.date && { typedDate: detail.date }), ...(detail?.lifeYears && { lifeYears: detail.lifeYears }),
+      };
       assets.push(q);
       if (!choice) {
         issue("fix", `asset:${key}`, `「${l.label}」${money(l.amount)} 是维修还是新资产？`, `修好坏掉的东西是维修，当年全额抵扣；新装或整件更换是资产，要折旧。${l.capital ? "" : `这笔${l.amount >= ASK_REPAIRS ? `超过 ${money(ASK_REPAIRS)}` : "写的是更换"}，所以要问一下。`}选好之前这笔不计入。`);
       } else if (choice === "repair") add("repairs", l.label, l.amount, "review", `${d.name}（按维修处理）`);
-      else if (choice === "immediate" && q.canImmediate) add("declineInValue", `${l.label}（当年全额）`, l.amount, "review", `${d.name}（每位业主的份额不超过 $300）`);
-      else if (choice === "pool" && q.canPool) add("declineInValue", `${l.label}（低值资产池，首年 18.75%）`, Math.round(l.amount * 0.1875), "review", d.name);
-      else if (choice === "capitalWorks" && l.date)
-        add("capitalWorks", `${l.label}（2.5%，从 ${showDate(l.date)} 起按天）`, Math.round((l.amount * 0.025 * (daysBetween(l.date, year.to) + 1)) / 365), "review", d.name);
-      else if (choice === "capitalWorks") issue("fix", `assetdate:${key}`, `「${l.label}」没有完工日期`, "报表没写日期，算不了按天的 2.5%。请在手动行里填。");
-      else if (choice !== "exclude") issue("fix", `assetlimit:${key}`, `「${l.label}」超过了这种处理方式的金额上限`, "这笔没有计入，请换一种处理方式。");
+      else if (choice === "exclude") return;
+      else if ((choice === "immediate" && !q.canImmediate) || (choice === "pool" && !q.canPool)) issue("fix", `assetlimit:${key}`, `「${l.label}」超过了这种处理方式的金额上限`, "这笔没有计入，请换一种处理方式。");
+      else {
+        // An immediate write-off and the pool's first year do not depend on the day, so the statement's own year will do.
+        const date = l.date ?? detail?.date ?? (choice === "capitalWorks" || choice === "life" ? undefined : d.parsed.period.to);
+        if (!date) issue("fix", `assetdate:${key}`, `「${l.label}」没有${choice === "life" ? "开始使用的" : "完工"}日期`, "报表没写日期，按天算不了。请在这一笔下面填日期。");
+        else if (choice === "life" && !detail?.lifeYears) issue("fix", `assetlife:${key}`, `「${l.label}」要填使用年限`, "按使用年限折旧要知道 ATO 给这类设备定的年限（effective life）。请在这一笔下面填。填好之前没有计入。");
+        else writeOffLine(l.label, { cost: l.amount, date, choice, lifeYears: detail?.lifeYears }, "review", choice === "immediate" ? `${d.name}（每位业主的份额不超过 $300）` : d.name);
+      }
     });
+  }
+  // What was bought in earlier years keeps giving a deduction: from that year's statement while it is still in the workpaper,
+  // or from the list that rolling the year forward leaves behind.
+  for (const d of unique(docsOf(docs, "agentStatement").filter((x) => x.parsed.period.to < year.from), (x) => JSON.stringify(x.parsed)).kept)
+    d.parsed.lines.forEach((l, i) => {
+      const [choice, detail] = [p.assetChoices[`${d.id}:${i}`], p.assetDetails?.[`${d.id}:${i}`]];
+      if (choice !== "pool" && choice !== "life" && choice !== "capitalWorks") return;
+      const date: ISODate | undefined = l.date ?? detail?.date ?? (choice === "pool" ? d.parsed.period.to : undefined);
+      if (date && (choice !== "life" || detail?.lifeYears)) writeOffLine(l.label, { cost: l.amount, date, choice, lifeYears: detail?.lifeYears }, "review", `${d.name}（以前年度）`);
+    });
+  for (const c of p.carried ?? []) {
+    const what = c.label || "没写名字";
+    if (!c.cost || !c.date) issue("fix", `carried:${c.id}`, `以前年度的资产「${what}」没填完`, "要有成本和开始使用（或完工）的日期才能算。填好之前没有计入。");
+    else if (c.choice === "life" && !c.lifeYears) issue("fix", `carried:${c.id}`, `以前年度的资产「${what}」要填使用年限`, "填好之前没有计入。");
+    else writeOffLine(what, { cost: c.cost, date: c.date, choice: c.choice, lifeYears: c.lifeYears }, "estimate", "手动填写（以前年度）");
   }
   if (open.length) issue("check", "guessed", `${open.length} 笔费用没认出类别，先算作维修`,
     `${open.join("、")}。抵扣总额不受影响，但 myTax 要按栏目填，土地税、电费这类也不是维修。请在这处房的“没认出类别的费用”里逐笔选。`);

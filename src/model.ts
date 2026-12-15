@@ -127,7 +127,9 @@ export interface Person {
   work: WorkItem[]; other: OtherItem[];
 }
 export interface ManualLine { id: string; category: RentalCategory; amount: Cents; status: Status; note: string }
-export type AssetChoice = "repair" | "immediate" | "pool" | "capitalWorks" | "exclude";
+export type AssetChoice = "repair" | "immediate" | "pool" | "life" | "capitalWorks" | "exclude";
+/** An asset or building work that started in an earlier year: typed in, or carried over when the year was rolled forward. */
+export interface CarriedAsset { id: string; label: string; cost: Cents; date?: ISODate; choice: "pool" | "life" | "capitalWorks"; lifeYears?: number }
 export interface Property {
   id: string; name: string; address: string; strata: boolean;
   /** First and last day the property was rented or genuinely available for rent. */
@@ -140,6 +142,9 @@ export interface Property {
   assetChoices: Record<string, AssetChoice>;
   /** Same key. The category the user picked for an agent's row whose label was not recognised. */
   lineCategory?: Record<string, RentalCategory>;
+  /** Same key. What a treatment needs beyond the choice: the day the asset started, when the statement has no dates, and its effective life. */
+  assetDetails?: Record<string, { date?: ISODate; lifeYears?: number }>;
+  carried?: CarriedAsset[];
 }
 export interface LoanSetup {
   purpose: "unset" | "property" | "private" | "shares";

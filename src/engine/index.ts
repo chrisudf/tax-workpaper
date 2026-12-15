@@ -88,7 +88,7 @@ export function fillingSheet(r: Result): SheetRow[] {
       text("Number of weeks property was rented this year", "本年出租周数", q.weeksRented === undefined ? "（没填）" : String(q.weeksRented));
       text("Your ownership percentage", "产权比例", `${share}%`, "下面都填整处物业的金额，myTax 会自己按比例算");
       for (const c of RENTAL_ORDER) {
-        const ls = x.lines.filter((l) => l.category === c);
+        const ls = x.lines.filter((l) => l.category === c && !l.pool);
         if (!ls.length) continue;
         const status: Status = ls.some((l) => l.status === "estimate") ? "estimate" : ls.some((l) => l.status === "review") ? "review" : "verified";
         rows.push({ section, field: RENTAL[c].en, label: RENTAL[c].zh, value: dollars(ls.reduce((a, l) => a + l.amount, 0)), status, source: explain(ls) });
@@ -97,6 +97,9 @@ export function fillingSheet(r: Result): SheetRow[] {
     for (const x of p.abn?.rows ?? []) rows.push({ ...x, section: `${who} · ${x.section}`, value: typeof x.value === "number" ? dollars(x.value) : x.value });
     if (p.instalments) rows.push({ section: `${who} · 收入和抵免`, field: "PAYG instalments（myTax 自动带入）", label: "已经按季度预缴的税", value: dollars(p.instalments), status: "estimate", source: "和 BAS 上的 T7 或 T9 核对" });
     for (const l of p.lines.filter((x) => x.section === "deduction")) rows.push({ section: `${who} · 抵扣`, field: l.field, label: l.label, value: dollars(l.amount), status: l.status, source: l.source });
+    // An individual's low-value pool is not part of the rental schedule: each owner claims their own share at its own label.
+    const pooled = r.properties.flatMap((x) => x.lines.filter((l) => l.pool).map((l) => ({ ...l, mine: Math.round((l.amount * (x.property.shares[p.person.id] ?? 0)) / 100) }))).filter((l) => l.mine);
+    if (pooled.length) rows.push({ section: `${who} · 抵扣`, field: "Low-value pool deduction (relating to rental property)", label: "投资房的低值资产池（自己的份额）", value: dollars(pooled.reduce((a, l) => a + l.mine, 0)), status: "review", source: pooled.map((l) => `${l.label} ${money(l.mine)}`).join("；") });
   }
   return rows;
 }
